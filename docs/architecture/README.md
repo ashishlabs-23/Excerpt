@@ -20,6 +20,7 @@ This directory contains the authoritative architecture specifications, execution
 | [`RUNTIME_ARCHITECTURE.md`](file:///c:/Projects/Ashishlabs/Excerpt/docs/architecture/RUNTIME_ARCHITECTURE.md) | Process & Runtime Model | Worker lifecycles, SIGKILL watchdogs, real-time SSE sync, containers |
 | [`STORAGE_ARCHITECTURE.md`](file:///c:/Projects/Ashishlabs/Excerpt/docs/architecture/STORAGE_ARCHITECTURE.md) | Storage & Object Topology | NVMe scratch, SHA256 content-addressing, Backblaze B2 layout |
 | [`PRODUCT_TARGET_AND_INTENT.md`](file:///c:/Projects/Ashishlabs/Excerpt/docs/architecture/PRODUCT_TARGET_AND_INTENT.md) | Product Strategy & Intent | ClipProject abstraction, CompositionPlan, ClipBundle, PlatformProfile |
+| [`UI_UX_DESIGN.md`](file:///c:/Projects/Ashishlabs/Excerpt/docs/architecture/UI_UX_DESIGN.md) | UI/UX & Web Studio Design | 9:16 layout specs, dark mode primitives, editor panel design |
 
 ---
 

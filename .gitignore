@@ -62,10 +62,6 @@ apps/api/scripts/merge_sql.ts
 apps/api/scripts/apply_*.ts
 apps/api/src/test_*.ts
 
-# Supabase — deleted (project uses Firebase + local JSON queue now)
-supabase/
-apps/api/supabase/
-
 # Firebase/Netlify local caches
 .firebase/
 apps/web/.netlify/

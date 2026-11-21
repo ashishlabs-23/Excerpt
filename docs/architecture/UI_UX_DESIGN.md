@@ -1,4 +1,10 @@
-# Design Document: Excerpt UI/UX System
+---
+status: current
+owner: web
+last_reviewed: 2026-11-22
+---
+
+# Design Specification: Excerpt UI/UX System
 
 > **Status**: Production System Specifications  
 > **App Implementation**: `apps/web` (Next.js 14 + Tailwind CSS)
