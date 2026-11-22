@@ -33,6 +33,7 @@ import diagnosticsRoutes from './routes/diagnostics';
 import tournamentRoutes from './routes/tournament';
 import peakcutRoutes from './routes/peakcut';
 import arenaRoutes from './routes/arena';
+import telemetryRoutes from './routes/telemetry';
 import { requestLogger } from './middleware/logging';
 import { validateSystemOrExit } from './validation/systemValidator';
 import http from 'http';
@@ -219,6 +220,7 @@ async function bootstrap() {
   app.use('/api/tournament', tournamentRoutes);
   app.use('/api/peakcut', peakcutRoutes);
   app.use('/api/system/arena', arenaRoutes);
+  app.use('/api/telemetry', telemetryRoutes);
 
   // Startup Version Metadata
   const buildTime = new Date().toISOString();
