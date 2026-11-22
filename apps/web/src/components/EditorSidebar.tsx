@@ -64,9 +64,8 @@ interface EditorSidebarProps {
 }
 
 const ASPECT_RATIOS: { label: string; value: ExportOptions['aspectRatio']; desc: string; icon: string }[] = [
-  { label: '9:16', value: '9:16', desc: 'TikTok / Reels', icon: '📱' },
-  { label: '1:1', value: '1:1', desc: 'Feed Post', icon: '⬛' },
-  { label: '16:9', value: '16:9', desc: 'YouTube', icon: '🖥️' },
+  { label: '1080-1920', value: '9:16', desc: 'Shorts · Reels · TikTok', icon: '📱' },
+  { label: '1920-1080', value: '16:9', desc: 'YouTube · Desktop', icon: '🖥️' },
 ];
 
 const FRAMING_PRESETS: {
@@ -80,9 +79,9 @@ const FRAMING_PRESETS: {
 }[] = [
   {
     id: 'fit_headline',
-    name: '16:9 Fit + Headline',
-    tag: 'TikTok / Reels',
-    desc: 'Full 16:9 widescreen video centered with bold top viral headline and bottom subtitles.',
+    name: '1080-1920 Fit + Headline',
+    tag: 'PeakCut Card',
+    desc: 'Uncropped video centered inside 1080-1920 canvas with bold top viral headline and bottom subtitles.',
     accent: 'text-emerald-400',
     accentBg: 'bg-emerald-500/10 border-emerald-500/40',
     preview: '📱',
@@ -599,8 +598,8 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
             {/* Framing mode hint cards */}
             {framingMode === 'fit_headline' && (
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-[9px] text-emerald-300 leading-relaxed space-y-1">
-                <p className="font-black text-[10px] text-emerald-200">📱 16:9 Fit + Headline Card</p>
-                <p>Preserves your entire 16:9 widescreen video with zero side cropping. Adds a high-impact hook headline at the top and karaoke subtitles at the bottom.</p>
+                <p className="font-black text-[10px] text-emerald-200">📱 1080-1920 Fit + Headline Card (PeakCut)</p>
+                <p>Centers your entire uncropped video inside a 1080-1920 canvas with zero side cropping. Adds a high-impact hook headline at the top and karaoke subtitles at the bottom.</p>
               </div>
             )}
             {framingMode === 'split_stack' && (

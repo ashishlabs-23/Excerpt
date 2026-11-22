@@ -10,13 +10,17 @@ const router = Router();
  */
 router.get('/presets', (req: Request, res: Response) => {
   res.json({
+    supportedFormats: [
+      { id: '1080-1920', label: '1080-1920 Vertical', dimensions: { width: 1080, height: 1920 }, defaultFor: 'Shorts, Reels, TikTok' },
+      { id: '1920-1080', label: '1920-1080 Landscape', dimensions: { width: 1920, height: 1080 }, defaultFor: 'YouTube, Twitch, Desktop' },
+    ],
     aspectRatio: '9:16',
     targetDimensions: { width: 1080, height: 1920 },
     framingModes: [
       {
         id: 'fit_headline',
-        label: '16:9 Fit + Top Headline (Meme Card)',
-        description: 'Uncropped 16:9 video centered inside 9:16 frame with bold top viral hook and bottom subtitles (TikTok / Reels layout).',
+        label: '1080-1920 Fit + Top Headline (PeakCut Meme Card)',
+        description: 'Uncropped video centered inside 1080x1920 frame with bold top viral hook and bottom subtitles (TikTok / Reels layout).',
         icon: 'layout',
         idealFor: 'Podcasts, presentations, memes, anime, tech slides',
       },

@@ -111,7 +111,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
         setEstimatedClips(data.estimate);
         setNumClips(Math.min(data.estimate, 5));
       }
-    } catch {}
+    } catch { }
     finally { setIsEstimating(false); }
   }, []);
 
@@ -318,11 +318,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
             <button
               onClick={handleUrlSubmit}
               disabled={isLoading || !isUrlValid}
-              className={`flex-shrink-0 flex items-center gap-2 px-5 py-3.5 rounded-xl font-bold text-sm tracking-wide transition-all duration-300 ${
-                isUrlValid && !isLoading
+              className={`flex-shrink-0 flex items-center gap-2 px-5 py-3.5 rounded-xl font-bold text-sm tracking-wide transition-all duration-300 ${isUrlValid && !isLoading
                   ? "bg-primary text-white hover:bg-primary/90 shadow-lg shadow-primary/30 hover:scale-[1.02] active:scale-[0.98]"
                   : "bg-white/5 text-white/20 cursor-not-allowed"
-              }`}
+                }`}
             >
               {isLoading ? (
                 <><Loader2 size={16} className="animate-spin" /><span className="hidden sm:block">Generating…</span></>
@@ -342,13 +341,12 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
               exit={{ opacity: 0, height: 0 }}
               className="overflow-hidden mt-3"
             >
-              <div className={`flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium ${
-                uploadStatus.type === "error"
+              <div className={`flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium ${uploadStatus.type === "error"
                   ? "bg-red-500/10 border border-red-500/20 text-red-400"
                   : uploadStatus.type === "success"
-                  ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-400"
-                  : "bg-primary/10 border border-primary/20 text-primary"
-              }`}>
+                    ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-400"
+                    : "bg-primary/10 border border-primary/20 text-primary"
+                }`}>
                 {uploadStatus.type === "error" ? (
                   <X size={16} />
                 ) : uploadStatus.type === "success" ? (
@@ -401,83 +399,79 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
             <div className="absolute inset-0 bg-gradient-to-br from-white/[0.01] to-transparent pointer-events-none" />
 
             <div className="space-y-8">
-              {/* Aspect Ratio Format: 9:16 Vertical vs 16:9 Landscape */}
+              {/* Resolution & Format: 1080-1920 Vertical vs 1920-1080 Landscape */}
               <div>
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2">
                     <Smartphone size={14} className="text-primary" />
                     <span className="text-[10px] font-black uppercase tracking-[0.25em] text-white/40">
-                      Output Format & Aspect Ratio
+                      Output Resolution & Format (PeakCut Engine)
                     </span>
                   </div>
                   <span className="text-[10px] font-bold text-primary/80 uppercase tracking-wider">
-                    {aspectRatio === '9:16' ? '9:16 Vertical Mobile' : '16:9 Landscape Desktop'}
+                    {aspectRatio === '9:16' ? '1080-1920 Vertical Mobile' : '1920-1080 Landscape Desktop'}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Option 9:16 */}
+                  {/* Option 1080-1920 */}
                   <button
                     type="button"
                     onClick={() => {
                       setAspectRatio('9:16');
                       if (framingMode === 'widescreen') setFramingMode('smart_crop');
                     }}
-                    className={`flex items-start gap-4 p-5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden group ${
-                      aspectRatio === '9:16'
+                    className={`flex items-start gap-4 p-5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden group ${aspectRatio === '9:16'
                         ? "border-primary bg-primary/[0.08] shadow-[0_0_30px_rgba(200,119,64,0.18)] ring-1 ring-primary/40"
                         : "border-white/5 bg-black/25 hover:border-white/15 hover:bg-black/35"
-                    }`}
+                      }`}
                   >
-                    <div className={`p-3 rounded-xl shrink-0 transition-colors ${
-                      aspectRatio === '9:16' ? "bg-primary/20 text-primary" : "bg-white/5 text-white/40 group-hover:text-white"
-                    }`}>
+                    <div className={`p-3 rounded-xl shrink-0 transition-colors ${aspectRatio === '9:16' ? "bg-primary/20 text-primary" : "bg-white/5 text-white/40 group-hover:text-white"
+                      }`}>
                       <Smartphone size={22} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-black text-white uppercase italic tracking-wider">
-                          9:16 Vertical Shorts
+                          1080-1920 Vertical
                         </span>
                         <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-primary/20 text-primary border border-primary/30">
                           Shorts · Reels · TikTok
                         </span>
                       </div>
                       <p className="text-xs text-white/40 mt-1.5 leading-relaxed">
-                        Optimized for vertical mobile feeds with active speaker tracking or meme hook cards.
+                        Full HD 1080×1920 vertical mobile format with PeakCut audio energy clustering & active speaker tracking.
                       </p>
                     </div>
                   </button>
 
-                  {/* Option 16:9 */}
+                  {/* Option 1920-1080 */}
                   <button
                     type="button"
                     onClick={() => {
                       setAspectRatio('16:9');
                       if (framingMode !== 'widescreen' && framingMode !== 'fit_headline') setFramingMode('fit_headline');
                     }}
-                    className={`flex items-start gap-4 p-5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden group ${
-                      aspectRatio === '16:9'
+                    className={`flex items-start gap-4 p-5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden group ${aspectRatio === '16:9'
                         ? "border-primary bg-primary/[0.08] shadow-[0_0_30px_rgba(200,119,64,0.18)] ring-1 ring-primary/40"
                         : "border-white/5 bg-black/25 hover:border-white/15 hover:bg-black/35"
-                    }`}
+                      }`}
                   >
-                    <div className={`p-3 rounded-xl shrink-0 transition-colors ${
-                      aspectRatio === '16:9' ? "bg-primary/20 text-primary" : "bg-white/5 text-white/40 group-hover:text-white"
-                    }`}>
+                    <div className={`p-3 rounded-xl shrink-0 transition-colors ${aspectRatio === '16:9' ? "bg-primary/20 text-primary" : "bg-white/5 text-white/40 group-hover:text-white"
+                      }`}>
                       <Monitor size={22} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-black text-white uppercase italic tracking-wider">
-                          16:9 Landscape Video
+                          1920-1080 Landscape
                         </span>
                         <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-white/10 text-white/60 border border-white/15">
                           YouTube · Twitch · Desktop
                         </span>
                       </div>
                       <p className="text-xs text-white/40 mt-1.5 leading-relaxed">
-                        Preserves original full-width widescreen canvas with zero vertical cropping.
+                        Full HD 1920×1080 widescreen canvas with PeakCut viral sound spike detection & zero cropping distortion.
                       </p>
                     </div>
                   </button>
@@ -490,7 +484,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[10px] font-black uppercase tracking-wider text-white/60 flex items-center gap-1.5">
                         <Layers size={13} className="text-primary" />
-                        {aspectRatio === '9:16' ? '9:16 Reframing & Framing Mode' : '16:9 Presentation Format'}
+                        {aspectRatio === '9:16' ? '1080-1920 Framing Mode (PeakCut)' : '1920-1080 Presentation Format (PeakCut)'}
                       </span>
                       <span className="text-[9px] font-bold text-primary uppercase">
                         {aspectRatio === '9:16' ? 'Mobile Layout' : 'Widescreen Choice'}
@@ -504,28 +498,28 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                       {aspectRatio === '9:16' ? (
                         <>
                           <option value="smart_crop">🎯 Smart Pan & Scan (Active Speaker Centered)</option>
-                          <option value="fit_headline">📱 16:9 Fit + Headline (Meme Card with Top Hook)</option>
+                          <option value="fit_headline">📱 1080-1920 Fit + Top Headline (PeakCut Meme Card)</option>
                           <option value="fit_blur">🌫️ Ambient Blur (Stream VODs & Gaming)</option>
                           <option value="face_focus">🔍 Face Focus Punch-in (1.35x Zoom)</option>
                           <option value="split_stack">🎮 Split-Screen Stack (Facecam + Screen)</option>
                         </>
                       ) : (
                         <>
-                          <option value="fit_headline">📱 Shorts Meme Card (1080x1920 with Top Hook Headline)</option>
-                          <option value="widescreen">🖥️ Native Desktop Widescreen (1920x1080 Horizontal)</option>
+                          <option value="fit_headline">📱 1080-1920 Meme Card (Inside Vertical with Top Hook Headline)</option>
+                          <option value="widescreen">🖥️ 1920-1080 Native Desktop Widescreen (Full 1080p Horizontal)</option>
                         </>
                       )}
                     </select>
                     <p className="text-[10px] text-white/40 mt-1.5 leading-relaxed">
                       {aspectRatio === '9:16'
                         ? framingMode === 'fit_headline'
-                          ? 'Centers uncropped 16:9 video with bold hook headline on top and subtitles below.'
+                          ? 'Centers uncropped video in 1080-1920 canvas with bold hook headline on top and subtitles below.'
                           : framingMode === 'fit_blur'
-                          ? 'Centers crisp video over dynamic blurred background.'
-                          : 'Dynamically tracks the speaker to fill the vertical mobile screen.'
+                            ? 'Centers crisp video over dynamic blurred background.'
+                            : 'Dynamically tracks the speaker to fill the 1080-1920 vertical mobile screen.'
                         : framingMode === 'fit_headline'
-                        ? 'Fits uncropped 16:9 video inside 9:16 vertical short with bold top headline (TikTok/Reels style).'
-                        : 'Exports original 1920x1080 horizontal landscape video for YouTube or desktop.'}
+                          ? 'Fits uncropped video inside 1080-1920 vertical short with bold top headline (TikTok/Reels style).'
+                          : 'Exports original 1920-1080 horizontal landscape video for YouTube or desktop.'}
                     </p>
                   </div>
 
@@ -577,15 +571,13 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                         key={opt.id}
                         type="button"
                         onClick={() => setIntent(opt.id)}
-                        className={`flex items-center gap-3 p-4 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden group/opt ${
-                          isActive
+                        className={`flex items-center gap-3 p-4 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden group/opt ${isActive
                             ? "border-primary bg-primary/[0.05] shadow-[0_0_20px_rgba(200,119,64,0.15)]"
                             : "border-white/5 bg-black/20 hover:border-white/15 hover:bg-black/35"
-                        }`}
+                          }`}
                       >
-                        <div className={`p-2.5 rounded-xl transition-colors shrink-0 ${
-                          isActive ? "bg-primary/20 text-primary" : "bg-white/5 text-white/40 group-hover/opt:text-white"
-                        }`}>
+                        <div className={`p-2.5 rounded-xl transition-colors shrink-0 ${isActive ? "bg-primary/20 text-primary" : "bg-white/5 text-white/40 group-hover/opt:text-white"
+                          }`}>
                           <Icon size={16} />
                         </div>
                         <div className="min-w-0">
@@ -620,11 +612,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                     type="button"
                     onClick={() => !isLoading && setGenerationMode('draft')}
                     disabled={isLoading}
-                    className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
-                      generationMode === 'draft'
+                    className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${generationMode === 'draft'
                         ? "bg-primary text-white shadow-md shadow-primary/25"
                         : "text-white/45 hover:text-white hover:bg-white/5"
-                    }`}
+                      }`}
                   >
                     <Zap size={12} />
                     Draft
@@ -633,11 +624,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                     type="button"
                     onClick={() => !isLoading && setGenerationMode('quality')}
                     disabled={isLoading}
-                    className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${
-                      generationMode === 'quality'
+                    className={`px-4 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all flex items-center gap-1.5 ${generationMode === 'quality'
                         ? "bg-primary text-white shadow-md shadow-primary/25"
                         : "text-white/45 hover:text-white hover:bg-white/5"
-                    }`}
+                      }`}
                   >
                     <Sparkles size={12} />
                     Quality
@@ -665,11 +655,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                         type="button"
                         onClick={() => !isLoading && setNumClips(count)}
                         disabled={isLoading}
-                        className={`flex-1 h-9 rounded-lg text-xs font-black transition-all ${
-                          numClips === count
+                        className={`flex-1 h-9 rounded-lg text-xs font-black transition-all ${numClips === count
                             ? "bg-primary text-white shadow-md shadow-primary/25"
                             : "text-white/45 hover:text-white hover:bg-white/5"
-                        }`}
+                          }`}
                       >
                         {count}
                       </button>
@@ -696,11 +685,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                         type="button"
                         onClick={() => !isLoading && setAvoidSimilarClips(opt.id as any)}
                         disabled={isLoading}
-                        className={`flex-1 h-9 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${
-                          avoidSimilarClips === opt.id
+                        className={`flex-1 h-9 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all ${avoidSimilarClips === opt.id
                             ? "bg-primary text-white shadow-md shadow-primary/25"
                             : "text-white/45 hover:text-white hover:bg-white/5"
-                        }`}
+                          }`}
                       >
                         {opt.label}
                       </button>
@@ -713,11 +701,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                   onDragOver={handleDragOver}
                   onDragLeave={handleDragLeave}
                   onDrop={handleDrop}
-                  className={`flex flex-col justify-between p-5 rounded-2xl border transition-all duration-300 ${
-                    isDragging
+                  className={`flex flex-col justify-between p-5 rounded-2xl border transition-all duration-300 ${isDragging
                       ? "border-primary bg-primary/[0.03] shadow-[0_0_20px_rgba(200,119,64,0.15)]"
                       : "bg-black/20 border-white/5 hover:border-white/10"
-                  }`}
+                    }`}
                 >
                   <div className="mb-4">
                     <span className="text-[9px] font-black text-white/30 uppercase tracking-[0.2em] block mb-1">
@@ -725,16 +712,15 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                     </span>
                     <p className="text-[10px] text-white/45 font-medium leading-relaxed">Drop local MP4/MOV or click to upload</p>
                   </div>
-                  
+
                   <button
                     type="button"
                     onClick={() => !isLoading && fileInputRef.current?.click()}
                     disabled={isLoading}
-                    className={`w-full py-2 rounded-xl border text-[10px] font-black tracking-widest uppercase transition-all duration-300 flex items-center justify-center gap-2 ${
-                      isDragging
+                    className={`w-full py-2 rounded-xl border text-[10px] font-black tracking-widest uppercase transition-all duration-300 flex items-center justify-center gap-2 ${isDragging
                         ? "border-primary bg-primary text-white shadow-[0_0_10px_rgba(200,119,64,0.3)]"
                         : "border-white/10 text-white/50 hover:border-white/20 hover:text-white hover:bg-white/[0.04]"
-                    }`}
+                      }`}
                   >
                     <Film size={12} />
                     Upload File
