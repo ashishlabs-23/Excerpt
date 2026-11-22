@@ -1,8 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   // Pure static export — generates out/ with plain HTML/CSS/JS
   // No server functions, no lambdas, works perfectly on Netlify CDN
-  output: 'export',
+  output: process.env.NODE_ENV === 'production' ? 'export' : undefined,
   env: {
     NEXT_PUBLIC_SUPABASE_URL: "https://hrdpopibasomgvpwgikk.supabase.co",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "sb_publishable_PvTVKf8rmEPqYcTlrhzyBA_7Cq3Rk5w",

@@ -65,7 +65,7 @@ export function HowItWorksModal({ isOpen, onClose }: HowItWorksModalProps) {
                   <h3 className="font-bold uppercase tracking-widest text-sm">The Pipeline</h3>
                 </div>
                 <p className="text-xs text-white/50 leading-relaxed">
-                  Excerpt uses an AI processing pipeline to isolate viral moments. First, we analyze audio signals for "hooks" and emotional spikes. Next, our visual engine tracks speakers to ensure perfect 9:16 vertical composition.
+                  Excerpt uses an AI processing pipeline to isolate viral moments. First, we analyze audio signals for "hooks" and emotional spikes. Next, our visual engine tracks speakers to ensure perfect 1080-1920 vertical composition.
                 </p>
               </section>
 

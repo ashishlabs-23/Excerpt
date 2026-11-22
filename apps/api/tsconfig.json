@@ -13,8 +13,14 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["src/*"],
-      "@excerpt/clipping-core": ["../../packages/clipping-core/dist/index.d.ts"],
-      "@excerpt/clipping-core/*": ["../../packages/clipping-core/dist/*"]
+      "@excerpt/clipping-core": [
+        "../../packages/clipping-core/src/index.ts",
+        "../../packages/clipping-core/dist/index.d.ts"
+      ],
+      "@excerpt/clipping-core/*": [
+        "../../packages/clipping-core/src/*",
+        "../../packages/clipping-core/dist/*"
+      ]
     }
   },
   "include": ["src/**/*"],

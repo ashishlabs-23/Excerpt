@@ -140,7 +140,7 @@ function StepCard({ step, index, IconComponent, isLast }: StepCardProps) {
 
   const technicalDetails = [
     "Multi-stage AI pipeline analyzing audio hooks and emotional spikes.",
-    "Cinematically-smoothed tracking for perfect 9:16 vertical composition.",
+    "Cinematically-smoothed tracking for perfect 1080-1920 vertical composition.",
     "AI-Native processing with narrative-driven clip selection."
   ];
 

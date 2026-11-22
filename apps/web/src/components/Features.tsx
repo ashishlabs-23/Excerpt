@@ -72,7 +72,7 @@ export const Features: React.FC = () => {
     {
       id: 3,
       title: "One-Click Vertical Export",
-      description: "Auto-crop wide video into 9:16 vertical clips while keeping speakers centered.",
+      description: "Auto-crop wide video into 1080-1920 vertical clips while keeping speakers centered.",
       icon: "Maximize",
       color: "#3b82f6"
     },

@@ -668,7 +668,8 @@ router.post('/upload', requireUserJWT, jobSubmissionRateLimit, upload.single('vi
   const intent = (req.body.intent as string) || 'viral';
   const avoidSimilarClips = (req.body.avoidSimilarClips as string) || 'balanced';
   const generationMode = (req.body.generationMode as 'draft' | 'quality') || 'draft';
-  const aspectRatio = (req.body.aspectRatio as '9:16' | '16:9') || '9:16';
+  const rawAspect = req.body.aspectRatio || req.body.format;
+  const aspectRatio: '9:16' | '16:9' = (rawAspect === '1920-1080' || rawAspect === '16:9') ? '16:9' : '9:16';
   const framingMode = (req.body.framingMode as string) || 'smart_crop';
   const captionStyle = (req.body.captionStyle as string) || (req.body.captionPreset as string) || 'submagic';
   const filePath = req.file.path;
@@ -1720,7 +1721,10 @@ router.get('/download/:clipId', requireUserJWT, async (req: Request, res: Respon
     const cropOffset = req.query.crop_offset ? Number(req.query.crop_offset) : 0;
     const hasCropOffset = cropOffset !== 0;
 
-    const aspectRatio = (req.query.aspect_ratio as '9:16' | '1:1' | '16:9') || '9:16';
+    const rawReqAspect = (req.query.aspect_ratio || req.query.aspectRatio || req.query.format) as string | undefined;
+    const aspectRatio: '9:16' | '1:1' | '16:9' = (rawReqAspect === '1920-1080' || rawReqAspect === '16:9')
+      ? '16:9'
+      : (rawReqAspect === '1:1' ? '1:1' : '9:16');
     const hasCustomAspect = aspectRatio !== '9:16';
 
     const captionStyle = (req.query.caption_style as string) || 'Submagic';

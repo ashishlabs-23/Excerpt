@@ -711,7 +711,7 @@ export const RecentClips: React.FC<RecentClipsProps> = ({ clips, mode = 'clips' 
                       <Cpu size={12} /> Face Cropping Technology
                     </h4>
                     <p className="text-xs text-white/70 leading-relaxed">
-                      Excerpt AI automatically tracks focal zones using a <strong>MediaPipe {selectedClip.metadata?.crop_backend || 'Face Mesh'}</strong> cascade. The 9:16 vertical crop is dynamically smoothed using Kalman filters to keep the active speakers or field action centered.
+                      Excerpt AI automatically tracks focal zones using a <strong>MediaPipe {selectedClip.metadata?.crop_backend || 'Face Mesh'}</strong> cascade. The 1080-1920 vertical crop is dynamically smoothed using Kalman filters to keep the active speakers or field action centered.
                     </p>
                   </div>
                   

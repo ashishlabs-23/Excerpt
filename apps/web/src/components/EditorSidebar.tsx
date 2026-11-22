@@ -90,7 +90,7 @@ const FRAMING_PRESETS: {
     id: 'smart_crop',
     name: 'Smart Crop',
     tag: 'Default',
-    desc: 'AI-driven center crop. The active speaker is always framed perfectly in the 9:16 window.',
+    desc: 'AI-driven center crop. The active speaker is always framed perfectly in the 1080-1920 window.',
     accent: 'text-primary',
     accentBg: 'bg-primary/10 border-primary/40',
     preview: '🎯',
