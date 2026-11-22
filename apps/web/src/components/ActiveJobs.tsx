@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Cpu, Hourglass, CheckCircle2, AlertCircle, Play, XCircle, RotateCcw, Film, Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { authFetch } from '@/lib/api';
+import { JobCardSkeleton } from '@/components/ui/Skeleton';
 
 interface Job {
   id: string;
@@ -218,11 +219,14 @@ export const ActiveJobs: React.FC<{ onJobSelect?: (job: any) => void }> = ({ onJ
       </div>
 
       {isInitialLoad && jobs.length === 0 ? (
-        <div className="h-36 rounded-[24px] border border-white/5 bg-white/[0.01] flex items-center justify-center">
-          <div className="flex items-center gap-3 text-white/40 text-xs font-mono">
-            <Loader2 className="w-4 h-4 animate-spin text-primary" />
-            <span>Loading projects...</span>
-          </div>
+        <div
+          role="status"
+          aria-label="Loading video projects…"
+          className="flex gap-6 overflow-hidden pb-2 pt-2"
+        >
+          {[0, 1, 2].map((i) => (
+            <JobCardSkeleton key={i} />
+          ))}
         </div>
       ) : jobs.length === 0 ? (
         <div className="h-36 rounded-[24px] border border-dashed border-white/10 bg-white/[0.01] flex flex-col items-center justify-center gap-2 p-6 text-center">

@@ -198,7 +198,7 @@ interface SmartCropPoint {
 }
 
 export interface SmartCropPlan {
-  mode: 'center' | 'static' | 'dynamic' | 'split_stack' | 'widescreen_preserve' | 'widescreen_ambient_blur' | 'fit_blur' | 'fit_headline';
+  mode: 'center' | 'static' | 'dynamic' | 'split_stack' | 'widescreen_preserve' | 'widescreen_ambient_blur' | 'fit_blur' | 'fit_headline' | 'kinematic_autoflip';
   xExpression: string;
   yExpression: string;
   debug: string;
@@ -630,6 +630,22 @@ export class VideoProcessor {
     }
 
     const isInputVertical = inputHeight > inputWidth;
+
+    // ────────────────────────────────────────────────────────────────────────
+    // 0. AutoFlip CVPR 2020 Kinematic Reframing Filter (if provided in crop plan)
+    // ────────────────────────────────────────────────────────────────────────
+    if (nexusCropPlan?.kinematicFilter) {
+      console.log(`[VideoProcessor]: AutoFlip Kinematic Trajectory Filter provided -> Using dynamic cinematic crop.`);
+      return {
+        cropFilter: nexusCropPlan.kinematicFilter,
+        cropPlan: {
+          mode: 'kinematic_autoflip',
+          xExpression: 'kinematic',
+          yExpression: 'kinematic',
+          debug: 'AutoFlip CVPR 2020 Kinematic Trajectory Filter applied',
+        }
+      };
+    }
 
     // ────────────────────────────────────────────────────────────────────────
     // 1. WIDESCREEN 16:9 RESOLUTION LOGIC

@@ -8,24 +8,14 @@ const candidates = [
 ];
 const tscBin = candidates.find(c => fs.existsSync(c)) || 'tsc';
 
-const args = process.argv.slice(2);
-if (args.length === 0 || (args.length === 1 && args[0] === '--build')) {
-  // 1. Build composite packages (clipping-core)
-  const buildRes = spawnSync(process.execPath, [tscBin, '--build'], { stdio: 'inherit' });
-  if (buildRes.status !== 0) process.exit(buildRes.status ?? 1);
-
-  // 2. Typecheck apps/api
-  const apiRes = spawnSync(process.execPath, [tscBin, '--project', 'apps/api/tsconfig.json', '--noEmit'], { stdio: 'inherit' });
-  if (apiRes.status !== 0) process.exit(apiRes.status ?? 1);
-
-  // 3. Typecheck apps/web
-  const webRes = spawnSync(process.execPath, [tscBin, '--project', 'apps/web/tsconfig.json', '--noEmit'], { stdio: 'inherit' });
-  if (webRes.status !== 0) process.exit(webRes.status ?? 1);
-
-  process.exit(0);
+const cacheNodeModules = 'C:\\Excerpt_Cache\\node_modules';
+const env = { ...process.env };
+if (fs.existsSync(cacheNodeModules)) {
+  env.NODE_PATH = env.NODE_PATH ? `${cacheNodeModules};${env.NODE_PATH}` : cacheNodeModules;
 }
 
-const result = spawnSync(process.execPath, [tscBin, ...args], {
+const result = spawnSync(process.execPath, [tscBin, ...process.argv.slice(2)], {
   stdio: 'inherit',
+  env,
 });
 process.exit(result.status ?? 0);

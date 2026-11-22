@@ -120,7 +120,11 @@ export const Hero: React.FC = () => {
             </Button>
           </form>
           {error && (
-            <p className="mt-2 text-xs font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1.5 justify-center animate-pulse">
+            <p
+              role="status"
+              aria-live="polite"
+              className="mt-2 text-xs font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1.5 justify-center animate-pulse"
+            >
               <AlertCircle size={14} className="shrink-0" /> {error}
             </p>
           )}

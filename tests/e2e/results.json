@@ -1,9 +1,9 @@
 {
-  "executedAt": "2026-11-22T16:24:57.928Z",
+  "executedAt": "2026-11-22T17:14:50.373Z",
   "total": 125,
   "passed": 125,
   "failed": 0,
-  "totalDurationMs": 129,
+  "totalDurationMs": 67,
   "results": [
     {
       "id": "T1-F01-01",
@@ -55,7 +55,7 @@
       "featureId": 1,
       "scenario": "Container Compliance & FastStart",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -66,7 +66,7 @@
       "featureId": 2,
       "scenario": "Full Happy Path Transition Sequence",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -121,7 +121,7 @@
       "featureId": 3,
       "scenario": "Idempotent Render Key Generation",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -286,7 +286,7 @@
       "featureId": 6,
       "scenario": "100% Complete Delivery Success",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 7,
       "logs": [],
       "metrics": {}
@@ -330,7 +330,7 @@
       "featureId": 6,
       "scenario": "Cleanup of Scratch Disk on Delivery",
       "passed": true,
-      "durationMs": 85,
+      "durationMs": 58,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -341,7 +341,7 @@
       "featureId": 7,
       "scenario": "Healthy Video Playback Verification",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 10,
       "logs": [],
       "metrics": {}
@@ -352,7 +352,7 @@
       "featureId": 7,
       "scenario": "HTTP 206 Byte Range Validation",
       "passed": true,
-      "durationMs": 6,
+      "durationMs": 2,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -506,7 +506,7 @@
       "featureId": 10,
       "scenario": "Zero I/O Boundary Calculation",
       "passed": true,
-      "durationMs": 9,
+      "durationMs": 2,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -528,7 +528,7 @@
       "featureId": 10,
       "scenario": "Mathematical Idempotence",
       "passed": true,
-      "durationMs": 7,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -539,7 +539,7 @@
       "featureId": 10,
       "scenario": "Isolation from Environment Variables",
       "passed": true,
-      "durationMs": 2,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -561,7 +561,7 @@
       "featureId": 11,
       "scenario": "Controller to Service Request Flow",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -572,7 +572,7 @@
       "featureId": 11,
       "scenario": "Service to Repository Query Flow",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -605,7 +605,7 @@
       "featureId": 11,
       "scenario": "Layered Circuit Breaker Activation",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -671,7 +671,7 @@
       "featureId": 13,
       "scenario": "Clear Silence Boundary Snapping",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -693,7 +693,7 @@
       "featureId": 13,
       "scenario": "Zero Mid-Word Slicing",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 5,
       "logs": [],
       "metrics": {}
@@ -726,7 +726,7 @@
       "featureId": 14,
       "scenario": "Single Centered Subject Tracking",
       "passed": true,
-      "durationMs": 2,
+      "durationMs": 0,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -836,7 +836,7 @@
       "featureId": 16,
       "scenario": "Deadband HOLD Mode Activation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -847,7 +847,7 @@
       "featureId": 16,
       "scenario": "Steady TRACK Mode Activation",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -902,7 +902,7 @@
       "featureId": 17,
       "scenario": "Sustained Co-Presence Split-Screen Stack",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -1001,7 +1001,7 @@
       "featureId": 19,
       "scenario": "Sudden Volume Spike Detection",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -1111,7 +1111,7 @@
       "featureId": 21,
       "scenario": "Cold-Open Teaser Splicing",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -1221,7 +1221,7 @@
       "featureId": 23,
       "scenario": "Zero Head Cutoff Verification",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 0,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -1320,7 +1320,7 @@
       "featureId": 24,
       "scenario": "Subprocess Shell Metacharacter Rejection",
       "passed": true,
-      "durationMs": 2,
+      "durationMs": 0,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -1331,7 +1331,7 @@
       "featureId": 25,
       "scenario": "Tech Podcast Golden Regression",
       "passed": true,
-      "durationMs": 2,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}

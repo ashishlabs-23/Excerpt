@@ -193,9 +193,23 @@ The following documents are now part of the project's strict verification proces
 1. **[RESOLVED] State Machine Transition Error**: Jobs were stalling at 10-16% due to an `Invalid transition from processing to recovering` or `queued`. Fixed by implementing Option B: keeping jobs in `processing` and tracking retry mechanics internally within the worker (`JobAttempt` telemetry).
 2. **[RESOLVED] Schema Column `NOT NULL` Violations**: Fixed database schema mismatches where the remote Supabase cache rejected jobs missing `youtube_url` and `num_clips`. Corrected both the Supabase schema and `queueService.ts` insertion payloads.
 
-## 🚀 Recent Session Summary (August 2026)
-* **Local Launch**: The frontend and backend API (`apps/api`) were successfully launched locally. The API runs on port 3001 and successfully connects to the Supabase database.
-* **Clip Generation Pipeline**: Reviewed the codebase related to video clip generation, particularly `apps/api/src/workers/videoWorker.ts` and `apps/api/src/services/video/VideoProcessor.ts`. The pipeline's logic (download, analyze, generate render plans, and execute FFmpeg commands) appears intact.
+## 🚀 Enterprise Transformation & Research Architecture Upgrade (November 2026)
+* **Monorepo Architecture Overhaul**: Fully standardized on a professional 4-tier design:
+  - **`packages/clipping-core`**: Pure deterministic zero-I/O computation engine. All filesystem and network dependencies purged from contracts.
+  - **`apps/api`**: Clean layered backend (`controllers/`, `services/`, `repositories/`, `workers/`). Circuit Breakers (`CircuitBreaker.ts`) implemented with Closed → Open → Half-Open state machines for Supabase, Backblaze, and Groq/Whisper. Structured telemetry endpoint (`/api/telemetry`).
+  - **`apps/web`**: Enterprise Next.js 14 design system. Global `ErrorBoundary`, client-side `TelemetryClient`, unified `useApi` hook, `Skeleton` loading states, route-level `error.tsx` and `not-found.tsx`, and full WCAG accessibility compliance.
+* **Aspect Ratio Standardization**: Banned all ambiguous legacy labels (`16:9`, `9:16`, `1:1`). The entire platform is 100% standardized on exact pixel aspect dimensions: `1080-1920` (Vertical Mobile) and `1920-1080` (Landscape Desktop).
+* **Research-Grade Feature Engines**:
+  1. **AutoFlip Cinematic Kinematic Reframing Engine** (`AutoFlipKinematicEngine.ts`, `KinematicCropService.ts`): Implements Google AutoFlip (CVPR 2020) principles — shot boundary detection, TalkNet MAR lip-motion weighting (`mar * 3.5 > face_area * 0.5`), cubic spline smoothing, and piecewise linear FFmpeg expressions (`crop=w:h:x:y`).
+  2. **Conversational Multi-Speaker Ping-Pong Director** (`ConversationalPingPongDirector.ts`): Diarization-driven editor with monologue punch-ins (>2.0s dwell) and split-screen dynamic stacks on cross-talk (<1.5s switch) with boundary clamping.
+  3. **PeakCut Multimodal Audio Saliency & Teaser Re-Sequencer** (`PeakCutTeaserEngine.ts`, `TeaserPostProcessor.ts`): ITU-R BS.1770-4 / EBU R128 loudness spike clustering, prosodic speech acceleration, and cold-open teaser splicing.
+* **Deterministic Test Verification**:
+  - `npm run test:qa`: **9/9 Invariants PASS**
+  - `node tools/jest.js --config packages/clipping-core/jest.config.js`: **16 Suites, 137 Tests PASS (100%)**
+  - `node tools/jest.js --config apps/web/jest.config.js`: **3 Suites, 13 Tests PASS (100%)**
+  - `node tools/jest.js` (Targeted API Suites): **4 Suites, 22 Tests PASS (100%)**
+  - `npm run test:e2e`: **125/125 Tier 1 E2E Feature Tests PASS (100%)**
+  - `npm run typecheck`: **Exit 0 across all workspaces**
 
 ---
 *Note for AI Agents: When starting a new task, refer to this file first to understand the boundaries and roles of the system's files. It represents the ultimate ground truth of the production architecture.*

@@ -30,6 +30,7 @@ import { GenerativeVisualEngine } from '../services/intelligence/GenerativeVisua
 import { firebaseDb } from '../services/firebaseService';
 import { JobFinalizerService } from '../services/render/JobFinalizerService';
 import { StorageCapacityManager, storageCapacityManager } from '../services/StorageCapacityManager';
+import { KinematicCropService } from '../services/media/KinematicCropService';
 
 const PHASE_E_BROLL_ENABLED = process.env.ENABLE_PHASE_E_BROLL === 'true';
 const generativeVisualEngine = new GenerativeVisualEngine();
@@ -317,13 +318,39 @@ export async function processRenderJob(renderJob: any) {
       const renderStart = Date.now();
       const subtitleToBurn = (hasCaptions && fs.existsSync(assFilePath)) ? assFilePath : undefined;
 
+      let effectiveCropPlan = cropPlan;
+      if (payload.faceData && (payload.enableKinematicCrop || payload.kinematic)) {
+        try {
+          const kinematicCropService = new KinematicCropService();
+          const dims = await processor.getVideoDimensions(videoPath).catch(() => ({ width: 1920, height: 1080 }));
+          const targetW = payload.aspectRatio === '16:9' ? 1920 : 1080;
+          const targetH = payload.aspectRatio === '16:9' ? 1080 : 1920;
+          const trajectory = kinematicCropService.computeTrajectory(
+            payload.faceData,
+            dims.width,
+            dims.height,
+            targetW,
+            targetH
+          );
+          const kinematicFilter = kinematicCropService.buildCropFilterFromTrajectory(
+            trajectory,
+            targetW,
+            targetH
+          );
+          effectiveCropPlan = { ...(cropPlan || {}), kinematicFilter };
+          console.log(`[RenderWorker]: AutoFlip kinematic filter generated for clip ${clipId}`);
+        } catch (kErr: any) {
+          console.warn(`[RenderWorker]: Kinematic crop generation skipped: ${kErr.message}`);
+        }
+      }
+
       await processor.renderSinglePassClip({
         inputPath: videoPath,
         outputPath: outputPath,
         cleanOutputPath: cleanOutputPath,
         start: clipStart,
         duration: clipDurationSec,
-        cropPlan: (payload.aspectRatio === '16:9' || payload.framingMode === 'fit_headline' || payload.framingMode === 'fit_letterbox') ? null : cropPlan,
+        cropPlan: (payload.aspectRatio === '16:9' || payload.framingMode === 'fit_headline' || payload.framingMode === 'fit_letterbox') ? null : effectiveCropPlan,
         subtitlePath: subtitleToBurn,
         bRollClips: renderedClips.length > 0 ? renderedClips : undefined,
         hookText: (PHASE_E_BROLL_ENABLED && hookText) ? hookText : undefined,

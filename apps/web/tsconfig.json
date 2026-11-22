@@ -24,38 +24,15 @@
       }
     ],
     "baseUrl": ".",
-    "typeRoots": [
-      "C:/Excerpt_Cache/node_modules/@types",
-      "./node_modules/@types"
-    ],
     "paths": {
-      "react": [
-        "C:/Excerpt_Cache/node_modules/@types/react"
-      ],
-      "react/jsx-runtime": [
-        "C:/Excerpt_Cache/node_modules/@types/react/jsx-runtime.d.ts",
-        "C:/Excerpt_Cache/node_modules/@types/react"
-      ],
-      "react-dom": [
-        "C:/Excerpt_Cache/node_modules/@types/react-dom"
-      ],
-      "react-dom/*": [
-        "C:/Excerpt_Cache/node_modules/@types/react-dom/*"
-      ],
       "@/*": [
         "./src/*"
       ],
       "@excerpt/clipping-core": [
-        "../../packages/clipping-core/dist/index.d.ts",
-        "../../packages/clipping-core/src/index.ts"
+        "../../packages/clipping-core/dist/index.d.ts"
       ],
       "@excerpt/clipping-core/*": [
-        "../../packages/clipping-core/dist/*",
-        "../../packages/clipping-core/src/*"
-      ],
-      "*": [
-        "*",
-        "C:/Excerpt_Cache/node_modules/*"
+        "../../packages/clipping-core/dist/*"
       ]
     }
   },

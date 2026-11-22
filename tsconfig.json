@@ -1,6 +1,7 @@
 {
   "files": [],
   "references": [
-    { "path": "./packages/clipping-core" }
+    { "path": "./packages/clipping-core" },
+    { "path": "./apps/api" }
   ]
 }
