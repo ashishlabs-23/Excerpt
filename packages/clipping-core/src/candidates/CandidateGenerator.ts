@@ -10,13 +10,35 @@ export class CandidateGenerator {
    */
   static generate(segments: ScoredSegment[], constraints: CandidateConstraints): ClipCandidate[] {
     // 1. Filter by hard constraints and threshold
-    const viable = segments.filter(seg => 
+    let viable = segments.filter(seg => 
       seg.durationMs >= constraints.minDurationMs &&
       seg.durationMs <= constraints.maxDurationMs &&
       seg.totalScore >= constraints.acceptanceThreshold
     );
 
-    // 2. Zero-candidate terminal state (Invariant explicitly met)
+    // 2. Adaptive Threshold Relaxation Guard:
+    // If strict threshold produces 0 candidates and allowAdaptiveRelaxation is enabled,
+    // adaptively relax acceptance threshold rather than throwing a catastrophic fatal error.
+    if (viable.length === 0 && constraints.allowAdaptiveRelaxation) {
+      const relaxedThreshold = Math.max(0.2, constraints.acceptanceThreshold * 0.6);
+      viable = segments.filter(seg => 
+        seg.durationMs >= constraints.minDurationMs &&
+        seg.durationMs <= constraints.maxDurationMs &&
+        seg.totalScore >= relaxedThreshold
+      );
+
+      // If still 0, relax duration bounds by 20%
+      if (viable.length === 0) {
+        const relaxedMin = Math.max(5000, constraints.minDurationMs * 0.8);
+        const relaxedMax = constraints.maxDurationMs * 1.25;
+        viable = segments.filter(seg => 
+          seg.durationMs >= relaxedMin &&
+          seg.durationMs <= relaxedMax
+        );
+      }
+    }
+
+    // Zero-candidate terminal state (Invariant explicitly met)
     if (viable.length === 0) {
       throw new PipelineError(
         PipelineErrorCode.NoViableCandidates, 
@@ -82,6 +104,7 @@ export class CandidateGenerator {
       windowDurationSec?: number;
       stepSec?: number;
       minWordsPerWindow?: number;
+      audioPeaks?: Array<{ timestamp: number; score: number }>;
     } = {}
   ): Array<{
     startSec: number;
@@ -90,13 +113,17 @@ export class CandidateGenerator {
     wordsPerMinute: number;
     prosodicSurgeScore: number;
     hookKeywordCount: number;
+    audioPeakBoost: number;
     saliencyScore: number;
   }> {
     if (!words || words.length === 0) return [];
 
-    const windowDur = options.windowDurationSec ?? 30.0;
+    const maxTime = words[words.length - 1].end;
+    const totalSpan = Math.max(1.0, maxTime - words[0].start);
+    const windowDur = Math.min(options.windowDurationSec ?? 30.0, totalSpan);
     const step = options.stepSec ?? 5.0;
     const minWords = options.minWordsPerWindow ?? 15;
+    const audioPeaks = options.audioPeaks ?? [];
 
     // Calculate active speech duration (excluding dead-air gaps > 1.5s)
     let activeSpeechDuration = 0;
@@ -127,10 +154,10 @@ export class CandidateGenerator {
       wordsPerMinute: number;
       prosodicSurgeScore: number;
       hookKeywordCount: number;
+      audioPeakBoost: number;
       saliencyScore: number;
     }> = [];
 
-    const maxTime = words[words.length - 1].end;
     for (let t = words[0].start; t + windowDur <= maxTime + step; t += step) {
       const windowStart = t;
       const windowEnd = t + windowDur;
@@ -156,14 +183,24 @@ export class CandidateGenerator {
       }
       const hookKeywordScore = Math.min(1.0, hookKeywordCount * 0.35);
 
+      // Acoustic energy peak cross-correlation (PeakCut Multi-Modal Fusion)
+      let maxPeakInWindow = 0;
+      for (const peak of audioPeaks) {
+        if (peak.timestamp >= windowStart && peak.timestamp <= windowEnd) {
+          maxPeakInWindow = Math.max(maxPeakInWindow, peak.score);
+        }
+      }
+      const audioPeakBoost = Math.min(1.0, maxPeakInWindow / 100);
+
       // Density score
       const densityScore = Math.min(1.0, windowWords.length / 80);
 
-      // Saliency composite
+      // Saliency composite (40% prosodic surge, 30% hook keywords, 20% audio peak energy, 10% density)
       const saliencyScore = Number((
         prosodicSurgeScore * 0.40 +
-        hookKeywordScore * 0.40 +
-        densityScore * 0.20
+        hookKeywordScore * 0.30 +
+        audioPeakBoost * 0.20 +
+        densityScore * 0.10
       ).toFixed(3));
 
       results.push({
@@ -173,6 +210,7 @@ export class CandidateGenerator {
         wordsPerMinute: Number(wpm.toFixed(1)),
         prosodicSurgeScore: Number(prosodicSurgeScore.toFixed(2)),
         hookKeywordCount,
+        audioPeakBoost: Number(audioPeakBoost.toFixed(2)),
         saliencyScore,
       });
     }

@@ -14,7 +14,7 @@ import {
 export type FramingMode = 'smart_crop' | 'split_stack' | 'ambient_blur' | 'face_focus' | 'fit_headline';
 
 export interface ExportOptions {
-  aspectRatio: '9:16' | '1:1' | '16:9';
+  aspectRatio: '1080-1920' | '1920-1080' | '9:16' | '16:9';
   quality: 'high' | 'medium';
   format: 'mp4';
 }
@@ -64,8 +64,8 @@ interface EditorSidebarProps {
 }
 
 const ASPECT_RATIOS: { label: string; value: ExportOptions['aspectRatio']; desc: string; icon: string }[] = [
-  { label: '1080-1920', value: '9:16', desc: 'Shorts · Reels · TikTok', icon: '📱' },
-  { label: '1920-1080', value: '16:9', desc: 'YouTube · Desktop', icon: '🖥️' },
+  { label: '1080-1920', value: '1080-1920', desc: 'Shorts · Reels · TikTok', icon: '📱' },
+  { label: '1920-1080', value: '1920-1080', desc: 'YouTube · Desktop', icon: '🖥️' },
 ];
 
 const FRAMING_PRESETS: {
@@ -172,11 +172,11 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
   readinessScore,
   socialPreviewMode,
   onChangeSocialPreviewMode,
-  aspectRatio: controlledAspect = '9:16',
+  aspectRatio: controlledAspect = '1080-1920',
   onChangeAspectRatio,
 }) => {
   const [activeTab, setActiveTab] = useState<'ai' | 'captions' | 'crop' | 'publish'>('ai');
-  const [internalAspect, setInternalAspect] = useState<ExportOptions['aspectRatio']>('9:16');
+  const [internalAspect, setInternalAspect] = useState<ExportOptions['aspectRatio']>('1080-1920');
   const [quality, setQuality] = useState<ExportOptions['quality']>('high');
 
   const aspectRatio = controlledAspect || internalAspect;

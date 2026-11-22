@@ -47,4 +47,5 @@ export interface CandidateConstraints {
   maxDurationMs: number;
   acceptanceThreshold: number; // 0.0 to 1.0
   requestCount: number;
+  allowAdaptiveRelaxation?: boolean;
 }

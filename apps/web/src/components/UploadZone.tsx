@@ -76,7 +76,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
   const [intent, setIntent] = useState<Intent>("viral");
   const [avoidSimilarClips, setAvoidSimilarClips] = useState<'strict' | 'balanced' | 'explore'>("balanced");
   const [generationMode, setGenerationMode] = useState<'draft' | 'quality'>("draft");
-  const [aspectRatio, setAspectRatio] = useState<'9:16' | '16:9'>('9:16');
+  const [aspectRatio, setAspectRatio] = useState<'1080-1920' | '1920-1080'>('1080-1920');
   const [framingMode, setFramingMode] = useState<'fit_headline' | 'smart_crop' | 'fit_blur' | 'face_focus' | 'split_stack' | 'widescreen'>('fit_headline');
   const [captionPreset, setCaptionPreset] = useState<'tiktok' | 'submagic' | 'hormozi' | 'minimal'>('tiktok');
   const [isDragging, setIsDragging] = useState(false);
@@ -409,7 +409,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                     </span>
                   </div>
                   <span className="text-[10px] font-bold text-primary/80 uppercase tracking-wider">
-                    {aspectRatio === '9:16' ? '1080-1920 Vertical Mobile' : '1920-1080 Landscape Desktop'}
+                    {aspectRatio === '1080-1920' ? '1080-1920 Vertical Mobile' : '1920-1080 Landscape Desktop'}
                   </span>
                 </div>
 
@@ -418,15 +418,15 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                   <button
                     type="button"
                     onClick={() => {
-                      setAspectRatio('9:16');
+                      setAspectRatio('1080-1920');
                       if (framingMode === 'widescreen') setFramingMode('smart_crop');
                     }}
-                    className={`flex items-start gap-4 p-5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden group ${aspectRatio === '9:16'
+                    className={`flex items-start gap-4 p-5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden group ${aspectRatio === '1080-1920'
                         ? "border-primary bg-primary/[0.08] shadow-[0_0_30px_rgba(200,119,64,0.18)] ring-1 ring-primary/40"
                         : "border-white/5 bg-black/25 hover:border-white/15 hover:bg-black/35"
                       }`}
                   >
-                    <div className={`p-3 rounded-xl shrink-0 transition-colors ${aspectRatio === '9:16' ? "bg-primary/20 text-primary" : "bg-white/5 text-white/40 group-hover:text-white"
+                    <div className={`p-3 rounded-xl shrink-0 transition-colors ${aspectRatio === '1080-1920' ? "bg-primary/20 text-primary" : "bg-white/5 text-white/40 group-hover:text-white"
                       }`}>
                       <Smartphone size={22} />
                     </div>
@@ -449,15 +449,15 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                   <button
                     type="button"
                     onClick={() => {
-                      setAspectRatio('16:9');
+                      setAspectRatio('1920-1080');
                       if (framingMode !== 'widescreen' && framingMode !== 'fit_headline') setFramingMode('fit_headline');
                     }}
-                    className={`flex items-start gap-4 p-5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden group ${aspectRatio === '16:9'
+                    className={`flex items-start gap-4 p-5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden group ${aspectRatio === '1920-1080'
                         ? "border-primary bg-primary/[0.08] shadow-[0_0_30px_rgba(200,119,64,0.18)] ring-1 ring-primary/40"
                         : "border-white/5 bg-black/25 hover:border-white/15 hover:bg-black/35"
                       }`}
                   >
-                    <div className={`p-3 rounded-xl shrink-0 transition-colors ${aspectRatio === '16:9' ? "bg-primary/20 text-primary" : "bg-white/5 text-white/40 group-hover:text-white"
+                    <div className={`p-3 rounded-xl shrink-0 transition-colors ${aspectRatio === '1920-1080' ? "bg-primary/20 text-primary" : "bg-white/5 text-white/40 group-hover:text-white"
                       }`}>
                       <Monitor size={22} />
                     </div>
@@ -484,10 +484,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[10px] font-black uppercase tracking-wider text-white/60 flex items-center gap-1.5">
                         <Layers size={13} className="text-primary" />
-                        {aspectRatio === '9:16' ? '1080-1920 Framing Mode (PeakCut)' : '1920-1080 Presentation Format (PeakCut)'}
+                        {aspectRatio === '1080-1920' ? '1080-1920 Framing Mode (PeakCut)' : '1920-1080 Presentation Format (PeakCut)'}
                       </span>
                       <span className="text-[9px] font-bold text-primary uppercase">
-                        {aspectRatio === '9:16' ? 'Mobile Layout' : 'Widescreen Choice'}
+                        {aspectRatio === '1080-1920' ? 'Mobile Layout' : 'Widescreen Choice'}
                       </span>
                     </div>
                     <select
@@ -495,7 +495,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                       onChange={(e) => setFramingMode(e.target.value as any)}
                       className="w-full bg-black/70 border border-white/15 hover:border-primary/50 focus:border-primary rounded-xl px-3.5 py-2.5 text-xs text-white font-medium focus:outline-none transition-colors"
                     >
-                      {aspectRatio === '9:16' ? (
+                      {aspectRatio === '1080-1920' ? (
                         <>
                           <option value="smart_crop">🎯 Smart Pan & Scan (Active Speaker Centered)</option>
                           <option value="fit_headline">📱 1080-1920 Fit + Top Headline (PeakCut Meme Card)</option>
@@ -511,7 +511,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                       )}
                     </select>
                     <p className="text-[10px] text-white/40 mt-1.5 leading-relaxed">
-                      {aspectRatio === '9:16'
+                      {aspectRatio === '1080-1920'
                         ? framingMode === 'fit_headline'
                           ? 'Centers uncropped video in 1080-1920 canvas with bold hook headline on top and subtitles below.'
                           : framingMode === 'fit_blur'
