@@ -117,6 +117,77 @@ export class AcousticBoundarySnapper {
   }
 
   /**
+   * Calculates the acoustic silence midpoint immediately preceding a target word.
+   * If a preceding word exists, returns the midpoint of the silence gap between them.
+   * If the gap is zero or negative (overlapping ASR), returns targetWord.start.
+   * If no preceding word exists, returns Math.max(0, targetWord.start - 0.05).
+   */
+  public static calculateSilenceMidpointBeforeWord(
+    targetWord: WordTimestamp,
+    allWords: WordTimestamp[]
+  ): number {
+    const precedingWords = allWords.filter(
+      (w) => w.start < targetWord.start && w !== targetWord
+    );
+    if (precedingWords.length > 0) {
+      const prevWord = precedingWords.reduce((latest, curr) =>
+        curr.end > latest.end ? curr : latest
+      );
+      if (prevWord.end < targetWord.start) {
+        return Number(((prevWord.end + targetWord.start) / 2).toFixed(3));
+      }
+      return targetWord.start;
+    }
+    return Number(Math.max(0, targetWord.start - 0.05).toFixed(3));
+  }
+
+  /**
+   * Applies hard maximum duration clamp while strictly guaranteeing zero phoneme truncation.
+   * If the hard clamp falls inside an active word, clamps to the acoustic silence midpoint before that word.
+   */
+  public static applyHardClamp(
+    finalStart: number,
+    finalEnd: number,
+    hardMaxDurationSec: number,
+    words: WordTimestamp[],
+    safeUpperBoundSec?: number
+  ): { finalEnd: number; truncatedWordAvoided: boolean } {
+    const hardMaxEnd = finalStart + hardMaxDurationSec;
+    let clampedEnd = Math.min(hardMaxEnd, finalEnd);
+    let avoided = false;
+
+    if (words.length > 0) {
+      const intersectingClampedWord = words.find(
+        (w) => clampedEnd > w.start && clampedEnd < w.end
+      );
+      if (intersectingClampedWord) {
+        const safeBefore = this.calculateSilenceMidpointBeforeWord(intersectingClampedWord, words);
+        clampedEnd = Math.max(finalStart, safeBefore);
+        avoided = true;
+      }
+    }
+
+    if (safeUpperBoundSec !== undefined) {
+      clampedEnd = Math.min(safeUpperBoundSec, clampedEnd);
+      if (words.length > 0) {
+        const intersectingUpperWord = words.find(
+          (w) => clampedEnd > w.start && clampedEnd < w.end
+        );
+        if (intersectingUpperWord) {
+          const safeBefore = this.calculateSilenceMidpointBeforeWord(intersectingUpperWord, words);
+          clampedEnd = Math.max(finalStart, safeBefore);
+          avoided = true;
+        }
+      }
+    }
+
+    return {
+      finalEnd: Number(clampedEnd.toFixed(3)),
+      truncatedWordAvoided: avoided,
+    };
+  }
+
+  /**
    * Snaps raw clip start and end timestamps to natural speech and acoustic boundaries.
    * 
    * Invariants Enforced:
@@ -268,6 +339,15 @@ export class AcousticBoundarySnapper {
       }
       if (options.safeUpperBoundSec !== undefined) {
         finalEnd = Math.min(options.safeUpperBoundSec, finalEnd);
+        if (words.length > 0) {
+          const intersectingUpperWord = words.find(
+            (w) => finalEnd > w.start && finalEnd < w.end
+          );
+          if (intersectingUpperWord) {
+            finalEnd = Math.max(finalStart, this.calculateSilenceMidpointBeforeWord(intersectingUpperWord, words));
+            truncatedWordAvoided = true;
+          }
+        }
       }
     } else if (computedDuration > maxDur) {
       finalEnd = finalStart + maxDur;
@@ -276,17 +356,37 @@ export class AcousticBoundarySnapper {
           (w) => finalEnd > w.start && finalEnd < w.end
         );
         if (intersectingClampedWord) {
-          finalEnd = Math.max(finalStart + minDur, intersectingClampedWord.start - 0.05);
+          const safeBefore = this.calculateSilenceMidpointBeforeWord(intersectingClampedWord, words);
+          finalEnd = Math.max(finalStart + minDur, safeBefore);
           truncatedWordAvoided = true;
         }
       }
       if (options.safeUpperBoundSec !== undefined) {
         finalEnd = Math.min(options.safeUpperBoundSec, finalEnd);
+        if (words.length > 0) {
+          const intersectingUpperWord = words.find(
+            (w) => finalEnd > w.start && finalEnd < w.end
+          );
+          if (intersectingUpperWord) {
+            finalEnd = Math.max(finalStart, this.calculateSilenceMidpointBeforeWord(intersectingUpperWord, words));
+            truncatedWordAvoided = true;
+          }
+        }
       }
     }
 
     if (options.hardMaxDurationSec !== undefined) {
-      finalEnd = Math.min(finalStart + options.hardMaxDurationSec, finalEnd);
+      const hardClampResult = this.applyHardClamp(
+        finalStart,
+        finalEnd,
+        options.hardMaxDurationSec,
+        words,
+        options.safeUpperBoundSec
+      );
+      finalEnd = hardClampResult.finalEnd;
+      if (hardClampResult.truncatedWordAvoided) {
+        truncatedWordAvoided = true;
+      }
     }
 
     return {

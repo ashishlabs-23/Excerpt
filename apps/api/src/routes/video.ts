@@ -25,7 +25,7 @@ import { concurrentJobCap } from '../middleware/concurrentJobCap';
 import { validateVideoUrlMiddleware } from '../middleware/validateVideoUrl';
 import { verifyUploadedMedia } from '../validation/fileValidation';
 
-const router = Router();
+const router: Router = Router();
 const purgeEnabled =
   process.env.ENABLE_PURGE_API === 'true' || process.env.NODE_ENV !== 'production';
 const localClipsDir = path.join(process.cwd(), 'temp', 'clips');

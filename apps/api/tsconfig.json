@@ -1,28 +1,40 @@
 {
   "compilerOptions": {
-    "target": "ES2020",
+    "target": "ES2022",
     "module": "CommonJS",
-    "lib": ["ES2020"],
+    "lib": ["ES2022"],
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
+    "composite": true,
+    "declaration": true,
     "outDir": "./dist",
-    "rootDir": "./src",
     "moduleResolution": "node",
     "baseUrl": ".",
+    "typeRoots": [
+      "C:/Excerpt_Cache/node_modules/@types",
+      "./node_modules/@types"
+    ],
     "paths": {
       "@/*": ["src/*"],
       "@excerpt/clipping-core": [
-        "../../packages/clipping-core/src/index.ts",
-        "../../packages/clipping-core/dist/index.d.ts"
+        "../../packages/clipping-core/dist/index.d.ts",
+        "../../packages/clipping-core/src/index.ts"
       ],
       "@excerpt/clipping-core/*": [
-        "../../packages/clipping-core/src/*",
-        "../../packages/clipping-core/dist/*"
+        "../../packages/clipping-core/dist/*",
+        "../../packages/clipping-core/src/*"
+      ],
+      "*": [
+        "*",
+        "C:/Excerpt_Cache/node_modules/*"
       ]
     }
   },
   "include": ["src/**/*"],
-  "exclude": ["dist", "node_modules"]
+  "exclude": ["dist", "node_modules"],
+  "references": [
+    { "path": "../../packages/clipping-core" }
+  ]
 }

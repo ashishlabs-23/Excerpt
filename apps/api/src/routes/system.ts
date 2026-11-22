@@ -4,7 +4,7 @@ import { DatabaseService } from '../services/supabaseService';
 import { requireUserJWT } from '../middleware/firebaseAuth';
 import { AIService } from '../services/aiService';
 import { workerRegistry } from '../index';
-const router = Router();
+const router: Router = Router();
 const db = new DatabaseService();
 const aiService = new AIService();
 

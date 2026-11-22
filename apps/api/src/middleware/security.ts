@@ -116,13 +116,13 @@ export const requireJobSubmissionAuth: RequestHandler = (req, res, next) => {
   return next();
 };
 
-export const jobSubmissionRateLimit = createRateLimiter({
+export const jobSubmissionRateLimit: RequestHandler = createRateLimiter({
   keyPrefix: 'job-submission',
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 10, // Limit each user/IP to 10 jobs per window
 });
 
-export const metadataLookupRateLimit = createRateLimiter({
+export const metadataLookupRateLimit: RequestHandler = createRateLimiter({
   keyPrefix: 'metadata-lookup',
   windowMs: Number(process.env.EXCERPT_METADATA_RATE_WINDOW_MS || 60 * 1000),
   max: Number(process.env.EXCERPT_METADATA_RATE_MAX || 30),

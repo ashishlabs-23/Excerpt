@@ -1,6 +1,7 @@
 # Dependencies
 node_modules/
 node_modules_old_web/
+node_modules_bak/
 
 # Next.js Build Outputs
 .next/

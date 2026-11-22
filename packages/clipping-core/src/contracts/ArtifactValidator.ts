@@ -1,115 +1,132 @@
-import { execFile } from 'child_process';
-import fs from 'fs';
 import { MediaArtifact, SourceInputType } from './MediaArtifact';
 import { PipelineError, ErrorCategory } from '../types/errorTaxonomy';
 
+export interface MediaStreamInfo {
+  codec: string;
+  width?: number;
+  height?: number;
+  durationSec?: number;
+  bitrate?: number;
+  fps?: number;
+  sampleRate?: number;
+  channels?: number;
+}
+
+export interface MediaProbeData {
+  filePath: string;
+  fileSizeBytes: number;
+  durationSec: number;
+  videoStreams: MediaStreamInfo[];
+  audioStreams: MediaStreamInfo[];
+  formatTags?: Record<string, any>;
+}
+
+export interface ArtifactValidationResult {
+  isValid: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
 export class ArtifactValidator {
   /**
-   * Runs ffprobe validation and constructs a canonical MediaArtifact.
-   * Throws a PipelineError if the file is missing, empty, or corrupt.
+   * Pure in-memory validation of MediaProbeData.
+   * Returns isValid boolean with descriptive error and warning messages.
+   * Performs zero disk, child process, or network I/O.
    */
-  public static async validateAndBuildArtifact(
-    localPath: string,
+  public static validate(probeData: MediaProbeData): ArtifactValidationResult {
+    const errors: string[] = [];
+    const warnings: string[] = [];
+
+    if (!probeData || typeof probeData !== 'object') {
+      return {
+        isValid: false,
+        errors: ['MediaProbeData must be a non-null object'],
+        warnings: [],
+      };
+    }
+
+    if (!probeData.filePath || typeof probeData.filePath !== 'string' || probeData.filePath.trim().length === 0) {
+      errors.push('filePath is required and cannot be empty');
+    } else if (/\.(part|ytdl)$/i.test(probeData.filePath)) {
+      errors.push(`Temporary part file detected: ${probeData.filePath}`);
+    }
+
+    if (typeof probeData.fileSizeBytes !== 'number' || isNaN(probeData.fileSizeBytes) || probeData.fileSizeBytes < 1000) {
+      errors.push(`Invalid or corrupted file size (${probeData.fileSizeBytes ?? 0} bytes; minimum required is 1000 bytes)`);
+    }
+
+    if (typeof probeData.durationSec !== 'number' || isNaN(probeData.durationSec) || probeData.durationSec <= 0) {
+      errors.push(`Invalid media duration (${probeData.durationSec}s)`);
+    }
+
+    const videoStreams = Array.isArray(probeData.videoStreams) ? probeData.videoStreams : [];
+    const audioStreams = Array.isArray(probeData.audioStreams) ? probeData.audioStreams : [];
+
+    if (videoStreams.length === 0 && audioStreams.length === 0) {
+      errors.push('No valid video or audio streams found in container');
+    }
+
+    if (videoStreams.length > 0) {
+      const vStream = videoStreams[0];
+      if (!vStream.codec || vStream.codec === 'unknown') {
+        warnings.push('Video stream codec is unknown or missing');
+      }
+      if (vStream.width !== undefined && vStream.width <= 0) {
+        errors.push(`Invalid video stream width (${vStream.width})`);
+      }
+      if (vStream.height !== undefined && vStream.height <= 0) {
+        errors.push(`Invalid video stream height (${vStream.height})`);
+      }
+    }
+
+    return {
+      isValid: errors.length === 0,
+      errors,
+      warnings,
+    };
+  }
+
+  /**
+   * Pure in-memory construction and validation of canonical MediaArtifact.
+   * Throws PipelineError if validation fails.
+   */
+  public static validateAndBuildArtifact(
+    probeData: MediaProbeData,
     sourceUrl: string,
     sourceType: SourceInputType,
     jobId?: string
-  ): Promise<MediaArtifact> {
-    if (!fs.existsSync(localPath)) {
+  ): MediaArtifact {
+    const validation = this.validate(probeData);
+    if (!validation.isValid) {
       throw new PipelineError({
         category: ErrorCategory.DOWNLOAD,
-        message: `DOWNLOAD_CORRUPT_ARTIFACT: File does not exist at ${localPath}`,
+        message: `DOWNLOAD_CORRUPT_ARTIFACT: ${validation.errors.join('; ')}`,
         stage: 'download_validation',
         jobId,
-        retryable: false
+        retryable: false,
       });
     }
 
-    const stat = fs.statSync(localPath);
-    if (stat.size < 1000) {
-      throw new PipelineError({
-        category: ErrorCategory.DOWNLOAD,
-        message: `DOWNLOAD_CORRUPT_ARTIFACT: Downloaded file size too small (${stat.size} bytes)`,
-        stage: 'download_validation',
-        jobId,
-        retryable: false
-      });
-    }
-
-    if (/\.(part|ytdl)$/i.test(localPath)) {
-      throw new PipelineError({
-        category: ErrorCategory.DOWNLOAD,
-        message: `DOWNLOAD_CORRUPT_ARTIFACT: Download completed as temporary part file (${localPath})`,
-        stage: 'download_validation',
-        jobId,
-        retryable: false
-      });
-    }
-
-    const probeData = await this.runFfprobe(localPath);
-    const durationSec = parseFloat(probeData.format?.duration || '0');
-    
-    if (isNaN(durationSec) || durationSec <= 0) {
-      throw new PipelineError({
-        category: ErrorCategory.DOWNLOAD,
-        message: `DOWNLOAD_CORRUPT_ARTIFACT: ffprobe reported invalid duration (${durationSec}s)`,
-        stage: 'download_validation',
-        jobId,
-        retryable: false
-      });
-    }
-
-    const videoStream = probeData.streams?.find((s: any) => s.codec_type === 'video');
-    const audioStream = probeData.streams?.find((s: any) => s.codec_type === 'audio');
-
-    if (!videoStream && !audioStream) {
-      throw new PipelineError({
-        category: ErrorCategory.DOWNLOAD,
-        message: `DOWNLOAD_CORRUPT_ARTIFACT: No valid video or audio streams found in container`,
-        stage: 'download_validation',
-        jobId,
-        retryable: false
-      });
-    }
+    const videoStream = probeData.videoStreams?.[0];
+    const audioStream = probeData.audioStreams?.[0];
 
     return {
       id: jobId || `media_${Date.now()}`,
       sourceType,
       sourceUrl,
-      storagePath: localPath,
-      localPath,
-      durationSec,
+      storagePath: probeData.filePath,
+      localPath: probeData.filePath,
+      durationSec: probeData.durationSec,
       width: videoStream?.width || 1280,
       height: videoStream?.height || 720,
-      fps: eval(videoStream?.r_frame_rate || '30') || 30,
-      videoCodec: videoStream?.codec_name || 'unknown',
-      audioCodec: audioStream?.codec_name || 'unknown',
+      fps: videoStream?.fps || 30,
+      videoCodec: videoStream?.codec || 'unknown',
+      audioCodec: audioStream?.codec || 'unknown',
       hasAudio: Boolean(audioStream),
-      sampleRate: audioStream?.sample_rate ? parseInt(audioStream.sample_rate, 10) : undefined,
+      sampleRate: audioStream?.sampleRate,
       channels: audioStream?.channels,
-      fileSizeBytes: stat.size,
-      metadata: probeData.format?.tags || {}
+      fileSizeBytes: probeData.fileSizeBytes,
+      metadata: probeData.formatTags || {},
     };
-  }
-
-  private static runFfprobe(filePath: string): Promise<any> {
-    return new Promise((resolve, reject) => {
-      const bin = process.env.FFPROBE_PATH || 'ffprobe';
-      const args = [
-        '-v', 'quiet',
-        '-print_format', 'json',
-        '-show_format',
-        '-show_streams',
-        filePath
-      ];
-
-      execFile(bin, args, { timeout: 15000 }, (err, stdout) => {
-        if (err) return reject(err);
-        try {
-          resolve(JSON.parse(stdout));
-        } catch (jsonErr) {
-          reject(jsonErr);
-        }
-      });
-    });
   }
 }

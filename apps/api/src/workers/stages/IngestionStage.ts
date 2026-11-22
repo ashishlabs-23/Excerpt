@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { VideoProcessor } from '../../services/videoProcessor';
+import { MediaProbeService } from '../../services/media/MediaProbeService';
 import { PipelineError, ErrorCategory, ArtifactValidator } from '@excerpt/clipping-core';
 import { PipelineStage, StageResult } from './types';
 
@@ -73,7 +74,7 @@ export class IngestionStage implements PipelineStage<IngestionInput, IngestionOu
       const isYouTube = input.videoUrl.includes('youtube') || input.videoUrl.includes('youtu.be');
       const sourceType = isLocal ? 'uploaded_mp4' : (isYouTube ? 'youtube_url' : 'direct_mp4_url');
 
-      const artifact = await ArtifactValidator.validateAndBuildArtifact(
+      const artifact = await MediaProbeService.probeAndValidate(
         inputPath,
         input.videoUrl,
         sourceType,

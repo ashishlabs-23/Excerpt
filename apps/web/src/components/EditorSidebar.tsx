@@ -14,7 +14,7 @@ import {
 export type FramingMode = 'smart_crop' | 'split_stack' | 'ambient_blur' | 'face_focus' | 'fit_headline';
 
 export interface ExportOptions {
-  aspectRatio: '1080-1920' | '1920-1080' | '9:16' | '16:9';
+  aspectRatio: '1080-1920' | '1920-1080';
   quality: 'high' | 'medium';
   format: 'mp4';
 }
@@ -24,10 +24,10 @@ interface EditorSidebarProps {
   onToggleCaptions: (enabled: boolean) => void;
   faceCenteringEnabled: boolean;
   onToggleFaceCentering: (enabled: boolean) => void;
-  bRollEnabled: boolean;
-  onToggleBRoll: (enabled: boolean) => void;
+  bRollEnabled?: boolean;
+  onToggleBRoll?: (enabled: boolean) => void;
   /** Number of B-roll segments detected in this clip (0 = nothing detected) */
-  bRollSegmentCount: number;
+  bRollSegmentCount?: number;
 
   onExport: (opts: ExportOptions) => void;
   isExporting: boolean;
@@ -147,7 +147,9 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
   onToggleCaptions,
   faceCenteringEnabled,
   onToggleFaceCentering,
-
+  bRollEnabled = false,
+  onToggleBRoll = () => {},
+  bRollSegmentCount = 0,
   onExport,
   isExporting,
   clipMeta,

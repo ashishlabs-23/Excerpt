@@ -64,3 +64,12 @@ export function withLogContext<T>(context: LogContext, run: () => T): T {
   const current = contextStorage.getStore() || {};
   return contextStorage.run({ ...current, ...context }, run);
 }
+
+export const logger = {
+  info: (...args: unknown[]) => console.info(...args),
+  warn: (...args: unknown[]) => console.warn(...args),
+  error: (...args: unknown[]) => console.error(...args),
+  debug: (...args: unknown[]) => console.log(...args),
+};
+
+export default logger;

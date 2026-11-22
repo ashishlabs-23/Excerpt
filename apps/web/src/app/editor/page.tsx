@@ -72,7 +72,7 @@ function ClipEditorContent() {
   const [captionPosition, setCaptionPosition] = useState<'bottom' | 'middle' | 'top'>('bottom');
   const [captionYPercent, setCaptionYPercent] = useState<number>(78);
   const [captionColor, setCaptionColor] = useState<string>('');
-  const [aspectRatio, setAspectRatio] = useState<'1080-1920' | '1920-1080' | '9:16' | '16:9'>('1080-1920');
+  const [aspectRatio, setAspectRatio] = useState<'1080-1920' | '1920-1080'>('1080-1920');
   const [cropOffset, setCropOffset] = useState<number>(0);
   const [framingMode, setFramingMode] = useState<FramingMode>('smart_crop');
   const [thumbnailTime, setThumbnailTime] = useState<number | null>(null);

@@ -540,8 +540,8 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
     }
 
     // ── Phase 1.5: Strict Post-Download Artifact Validation ─────
-    const { ArtifactValidator } = require('@excerpt/clipping-core');
-    const mediaArtifact = await ArtifactValidator.validateAndBuildArtifact(
+    const { MediaProbeService } = require('../services/media/MediaProbeService');
+    const mediaArtifact = await MediaProbeService.probeAndValidate(
       inputPath,
       videoUrl,
       isLocal ? 'uploaded_mp4' : 'youtube_url',
@@ -1232,7 +1232,9 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
         }
 
         const clipPerceptionSnapshot: PerceptionSnapshot = {
-          ...perceptionSnapshot,
+          ...(perceptionSnapshot || {}),
+          schemaVersion: perceptionSnapshot?.schemaVersion || '1.0.0',
+          cacheKey: perceptionSnapshot?.cacheKey || `perception_${clip.id}`,
           scenes: {
             events: detectedSceneCuts.map(c => ({
               startSec: c.timestampSec,
@@ -1240,7 +1242,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
               score: c.score,
             })),
           },
-        };
+        } as PerceptionSnapshot;
 
         const canonicalBoundary = BoundaryPlanner.planBoundary(
           { startSec: startCandidate, endSec: endCandidate, targetDurationSec: targetDur },

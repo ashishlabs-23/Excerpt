@@ -23,7 +23,7 @@ interface VideoPlayerProps {
   captionColor?: string;
   cropOffset?: number;
   socialPreviewMode?: 'tiktok' | 'youtube' | 'instagram' | 'none';
-  aspectRatio?: '1080-1920' | '1920-1080' | '9:16' | '16:9' | '1:1';
+  aspectRatio?: '1080-1920' | '1920-1080';
   framingMode?: string;
   headlineText?: string;
 }
@@ -451,10 +451,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const VolumeIcon = isMuted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
 
-  const isLandscape = aspectRatio === '1920-1080' || aspectRatio === '16:9';
-  const aspectClass = aspectRatio === '1:1'
-    ? 'aspect-square max-w-[540px] rounded-3xl'
-    : isLandscape
+  const isLandscape = aspectRatio === '1920-1080';
+  const aspectClass = isLandscape
     ? 'aspect-video max-w-[800px] rounded-3xl'
     : 'aspect-[9/16] max-w-[390px] rounded-[2.5rem]';
 
@@ -465,7 +463,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (captionPosition === 'top') return 15;
     if (captionPosition === 'middle') return 50;
     if (framingMode === 'fit_headline') return 82;
-    if (aspectRatio === '1:1') return 84;
     if (isLandscape) return 86;
     return 78;
   }, [captionYPercent, captionPosition, aspectRatio, framingMode, isLandscape]);

@@ -44,7 +44,7 @@ describe('QA Full Subsystem & Invariant Verification Suite', () => {
         body: JSON.stringify({ timeline: 'invalid_string', totalDurationSec: 'not_a_number' }),
       });
       expect(res.status).toBe(400);
-      const data = await res.json();
+      const data: any = await res.json();
       expect(data.error).toBeDefined();
     });
 
@@ -55,7 +55,7 @@ describe('QA Full Subsystem & Invariant Verification Suite', () => {
         body: JSON.stringify({ job_id: 'test' }), // missing candidate IDs and winner
       });
       expect(res.status).toBe(400);
-      const data = await res.json();
+      const data: any = await res.json();
       expect(data.error).toContain('Missing required arena fields');
     });
   });
@@ -83,7 +83,7 @@ describe('QA Full Subsystem & Invariant Verification Suite', () => {
     it('API-03: /api/peakcut/presets exposes 9:16 and 16:9 compatible configs', async () => {
       const res = await fetch(`${API_BASE}/api/peakcut/presets`);
       expect(res.status).toBe(200);
-      const data = await res.json();
+      const data: any = await res.json();
       expect(data.aspectRatio).toBe('9:16');
       expect(data.targetDimensions).toEqual({ width: 1080, height: 1920 });
       expect(Array.isArray(data.framingModes)).toBe(true);
@@ -97,7 +97,7 @@ describe('QA Full Subsystem & Invariant Verification Suite', () => {
     it('API-04: /api/system/arena/candidates returns dual candidate comparison pair', async () => {
       const res = await fetch(`${API_BASE}/api/system/arena/candidates`);
       expect(res.status).toBe(200);
-      const data = await res.json();
+      const data: any = await res.json();
       expect(data).toHaveProperty('candidateA');
       expect(data).toHaveProperty('candidateB');
       expect(data.candidateA).toHaveProperty('id');
@@ -125,7 +125,7 @@ describe('QA Full Subsystem & Invariant Verification Suite', () => {
       });
 
       expect(res.status).toBe(200);
-      const data = await res.json();
+      const data: any = await res.json();
       expect(data.strategy).toBe('audio_energy_peaks');
       expect(data.candidates.length).toBeGreaterThanOrEqual(1);
       const peak = data.candidates[0];

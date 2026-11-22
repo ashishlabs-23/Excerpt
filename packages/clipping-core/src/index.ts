@@ -6,7 +6,14 @@ export * from './types/telemetry';
 export * from './types/explainability';
 export * from './types/errorTaxonomy';
 export * from './types/pipeline';
-export * from './ingestion/types';
+export type {
+  Logger,
+  MediaSourceType,
+  MediaSource,
+  MediaMetadata,
+  InputAdapterConfig,
+  InputAdapter,
+} from './ingestion/types';
 export * from './validation/types';
 export * from './perception/types';
 export * from './understanding/types';
@@ -31,9 +38,13 @@ export * from './ranking/profiles';
 export * from './ranking/ClipRankingEngine';
 export * from './director/types';
 export * from './director/SmartReframeEngine';
+export * from './director/AutoFlipKinematicEngine';
+export * from './director/ConversationalPingPongDirector';
 export * from './director/ComputeCeiling';
 export * from './director/DirectorProfiles';
 export * from './director/ContextualDirectorEngine';
+export * from './candidates/PeakCutTeaserEngine';
+export { CandidateGenerator as PureCandidateGenerator } from './candidates/CandidateGenerator';
 export * from './captions/types';
 export * from './planning/CaptionPlanner';
 export * from './planning/types';
@@ -42,7 +53,23 @@ export * from './planning/BoundaryPlanner';
 export * from './render/types';
 export * from './render/RenderPlanHasher';
 export { StandardizedRankingWeights, RANKING_PROFILES, getRankingWeightsForCategory } from './engines/ranking/RankingProfiles';
-export { createRenderPlan, DEFAULT_PIPELINE_CONFIG, RenderJobPlan, PipelineConfig, RenderQuality, AspectRatio, RenderFormat, CaptionPolicy } from './contracts/RenderPlan';
+export {
+  createRenderPlan,
+  DEFAULT_PIPELINE_CONFIG,
+  RenderJobPlan,
+  PipelineConfig,
+  RenderQuality,
+  AspectRatio,
+  AspectRatioDimensions,
+  ASPECT_RATIO_CONFIGS,
+  parseAspectRatio,
+  isStandardAspectRatio,
+  getAspectRatioDimensions,
+  getAspectRatioNumeric,
+  RenderFormat,
+  CaptionPolicy,
+} from './contracts/RenderPlan';
+export * from './contracts/MediaArtifact';
 export * from './contracts/ArtifactValidator';
 export * from './render/RenderPlanValidator';
 export * from './job/types';

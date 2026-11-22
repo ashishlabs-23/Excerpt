@@ -5,8 +5,13 @@ import { promisify } from 'util';
 
 const execFileAsync = promisify(execFile);
 
-// Allowed base directory for all video/frame processing
-const ALLOWED_BASE_DIR = path.resolve(process.cwd(), 'temp');
+// Allowed base directories for all video/frame processing
+const ALLOWED_BASE_DIRS = [
+  path.resolve(process.cwd(), 'temp'),
+  process.env.EXCERPT_TEMP_DIR ? path.resolve(process.env.EXCERPT_TEMP_DIR) : null,
+  process.env.EXCERPT_CACHE_DIR ? path.resolve(process.env.EXCERPT_CACHE_DIR) : null,
+  'C:\\Excerpt_Cache',
+].filter(Boolean) as string[];
 
 // Shell metacharacters to reject to prevent injection
 const SHELL_META_REGEX = /[;|&$`\n]/;
@@ -49,7 +54,8 @@ export async function safeSpawnPython(
       // Allow specific non-path flags that might contain slashes if needed,
       // but typically we should strictly resolve and check boundaries.
       const resolvedPath = path.resolve(arg);
-      if (!resolvedPath.startsWith(ALLOWED_BASE_DIR)) {
+      const isInsideAllowed = ALLOWED_BASE_DIRS.some(base => resolvedPath.toLowerCase().startsWith(base.toLowerCase()));
+      if (!isInsideAllowed) {
         throw new Error(`[Security] Path argument traversal attempt. Outside allowed directory: ${resolvedPath}`);
       }
     }

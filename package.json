@@ -14,10 +14,12 @@
     "start:api": "npm run start --workspace=apps/api",
     "build:web": "npm run build --workspace=apps/web",
     "build:api": "npm run build --workspace=apps/api",
-    "typecheck": "tsc --build",
-    "test": "jest",
-    "test:coverage": "jest --coverage",
-    "clean": "tsc --build --clean"
+    "typecheck": "node tools/tsc.js --build",
+    "test": "node tools/jest.js",
+    "test:coverage": "node tools/jest.js --coverage",
+    "test:e2e": "tsx tests/e2e/runner.ts",
+    "test:qa": "npx tsx packages/clipping-core/src/__tests__/run-qa.ts",
+    "clean": "node tools/tsc.js --build --clean"
   },
   "devDependencies": {
     "@types/jest": "^29.5.12",

@@ -142,7 +142,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
           avoidSimilarClips,
           generationMode,
           aspectRatio,
-          framingMode: aspectRatio === '16:9' ? (framingMode === 'widescreen' ? 'widescreen' : 'fit_headline') : framingMode,
+          framingMode: aspectRatio === '1920-1080' ? (framingMode === 'widescreen' ? 'widescreen' : 'fit_headline') : framingMode,
           captionPreset: captionPreset,
           captionStyle: captionPreset,
         }),
@@ -188,7 +188,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
     formData.append("avoidSimilarClips", avoidSimilarClips);
     formData.append("generationMode", generationMode);
     formData.append("aspectRatio", aspectRatio);
-    formData.append("framingMode", aspectRatio === '16:9' ? (framingMode === 'widescreen' ? 'widescreen' : 'fit_headline') : framingMode);
+    formData.append("framingMode", aspectRatio === '1920-1080' ? (framingMode === 'widescreen' ? 'widescreen' : 'fit_headline') : framingMode);
     formData.append("captionPreset", captionPreset);
     formData.append("captionStyle", captionPreset);
     const xhr = new XMLHttpRequest();

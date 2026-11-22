@@ -6,6 +6,8 @@
  *   Composition logic must never leak into FFmpeg CLI generation code.
  */
 
+import { AspectRatio } from '../contracts/RenderPlan';
+
 export type CompositionMode =
   | 'single_subject'
   | 'split_stack'
@@ -71,7 +73,7 @@ export interface CompositionPlan {
   canvas: {
     width: number;
     height: number;
-    aspectRatio: '9:16' | '1:1' | '16:9';
+    aspectRatio: AspectRatio;
     fps?: number;
   };
   tracks: CompositionTrack[];
@@ -83,7 +85,7 @@ export interface CompositionPlan {
   };
 }
 
-export const DEFAULT_9_16_SAFE_ZONES: CompositionSafeZone[] = [
+export const DEFAULT_1080_1920_SAFE_ZONES: CompositionSafeZone[] = [
   {
     top: 120,     // Header overlay safe margin
     bottom: 380,  // Captions & platform description safe margin
@@ -91,6 +93,18 @@ export const DEFAULT_9_16_SAFE_ZONES: CompositionSafeZone[] = [
     right: 120,   // Right interaction gutter (like, share, comment icons)
   },
 ];
+
+export const DEFAULT_1920_1080_SAFE_ZONES: CompositionSafeZone[] = [
+  {
+    top: 60,      // Header safe margin
+    bottom: 120,  // Subtitles / seek bar safe margin
+    left: 120,    // Left margin
+    right: 120,   // Right margin
+  },
+];
+
+/** @deprecated Use DEFAULT_1080_1920_SAFE_ZONES */
+export const DEFAULT_9_16_SAFE_ZONES = DEFAULT_1080_1920_SAFE_ZONES;
 
 /**
  * Creates a standard single-subject composition (1080x1920 portrait).
@@ -106,7 +120,7 @@ export function createSingleSubjectComposition(
     canvas: {
       width: canvasWidth,
       height: canvasHeight,
-      aspectRatio: '9:16',
+      aspectRatio: '1080-1920',
     },
     tracks: [
       {
@@ -149,7 +163,7 @@ export function createSplitStackComposition(
     canvas: {
       width: canvasWidth,
       height: canvasHeight,
-      aspectRatio: '9:16',
+      aspectRatio: '1080-1920',
     },
     tracks: [
       {
@@ -208,7 +222,7 @@ export function createScreenPlusFaceComposition(
     canvas: {
       width: canvasWidth,
       height: canvasHeight,
-      aspectRatio: '9:16',
+      aspectRatio: '1080-1920',
     },
     tracks: [
       {

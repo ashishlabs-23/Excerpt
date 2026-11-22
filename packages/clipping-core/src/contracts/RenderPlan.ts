@@ -1,7 +1,47 @@
-export type AspectRatio = '9:16' | '1:1' | '16:9';
+export type AspectRatio = '1080-1920' | '1920-1080';
 export type RenderFormat = 'mp4';
 export type GenerationMode = 'draft' | 'quality';
 export type RenderQuality = 'high' | 'draft' | 'quality';
+
+export interface AspectRatioDimensions {
+  width: number;
+  height: number;
+  numericRatio: number;
+}
+
+export const ASPECT_RATIO_CONFIGS: Record<AspectRatio, AspectRatioDimensions> = {
+  '1080-1920': {
+    width: 1080,
+    height: 1920,
+    numericRatio: 1080 / 1920, // 0.5625
+  },
+  '1920-1080': {
+    width: 1920,
+    height: 1080,
+    numericRatio: 1920 / 1080, // 1.7777777777777777
+  },
+};
+
+export function parseAspectRatio(input: string | undefined | null): AspectRatio {
+  if (!input) return '1080-1920';
+  if (input === '1920-1080' || input === '16:9') return '1920-1080';
+  if (input === '1080-1920' || input === '9:16') return '1080-1920';
+  return '1080-1920'; // Safe fallback
+}
+
+export function isStandardAspectRatio(val: unknown): val is AspectRatio {
+  return val === '1080-1920' || val === '1920-1080';
+}
+
+export function getAspectRatioDimensions(aspect: AspectRatio): { width: number; height: number } {
+  const config = ASPECT_RATIO_CONFIGS[aspect] ?? ASPECT_RATIO_CONFIGS['1080-1920'];
+  return { width: config.width, height: config.height };
+}
+
+export function getAspectRatioNumeric(aspect: AspectRatio): number {
+  const config = ASPECT_RATIO_CONFIGS[aspect] ?? ASPECT_RATIO_CONFIGS['1080-1920'];
+  return config.numericRatio;
+}
 
 import { CompositionPlan } from '../composition/CompositionPlan';
 
@@ -68,7 +108,7 @@ export function createRenderPlan(params: {
     jobId,
     requestedClips,
     acceptedClips,
-    aspectRatio = '9:16',
+    aspectRatio = '1080-1920',
     generationMode,
     quality = generationMode === 'draft' ? 'draft' : 'high',
     deliveryPolicy = {},

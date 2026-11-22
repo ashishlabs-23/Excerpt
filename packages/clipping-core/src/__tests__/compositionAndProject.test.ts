@@ -4,7 +4,16 @@ import {
   createScreenPlusFaceComposition,
   validateCompositionPlan,
   CompositionPlan,
+  DEFAULT_1080_1920_SAFE_ZONES,
+  DEFAULT_9_16_SAFE_ZONES,
 } from '../composition/CompositionPlan';
+import {
+  parseAspectRatio,
+  isStandardAspectRatio,
+  getAspectRatioDimensions,
+  getAspectRatioNumeric,
+  ASPECT_RATIO_CONFIGS,
+} from '../contracts/RenderPlan';
 import {
   createClipProject,
   deriveNextProjectVersion,
@@ -70,7 +79,7 @@ describe('CompositionPlan, ClipProject & ClipBundle Suite', () => {
     it('detects and rejects collisions when overlapping tracks both specify overlapPolicy forbidden', () => {
       const collisionPlan: CompositionPlan = {
         mode: 'split_stack',
-        canvas: { width: 1080, height: 1920, aspectRatio: '9:16' },
+        canvas: { width: 1080, height: 1920, aspectRatio: '1080-1920' },
         tracks: [
           {
             id: 't1',
@@ -300,6 +309,64 @@ describe('CompositionPlan, ClipProject & ClipBundle Suite', () => {
       expect(ytPlan.targetPlatform).toBe('youtube_shorts');
       expect(ytPlan.capabilities.supportsPullFromUrl).toBe(false);
       expect(ytPlan.transferMethod).toBe('direct_post_upload');
+    });
+  });
+
+  describe('Standardized Aspect Ratio Helper Utilities', () => {
+    it('standardizes composition factory canvases to 1080-1920', () => {
+      const single = createSingleSubjectComposition({ x: 0, y: 0, width: 1080, height: 1920 });
+      expect(single.canvas.aspectRatio).toBe('1080-1920');
+
+      const split = createSplitStackComposition(
+        { x: 0, y: 0, width: 800, height: 600 },
+        { x: 0, y: 600, width: 800, height: 600 }
+      );
+      expect(split.canvas.aspectRatio).toBe('1080-1920');
+
+      const pip = createScreenPlusFaceComposition(
+        { x: 0, y: 0, width: 1920, height: 1080 },
+        { x: 100, y: 100, width: 400, height: 400 }
+      );
+      expect(pip.canvas.aspectRatio).toBe('1080-1920');
+    });
+
+    it('correctly maps legacy strings and standard values in parseAspectRatio', () => {
+      expect(parseAspectRatio('1080-1920')).toBe('1080-1920');
+      expect(parseAspectRatio('1920-1080')).toBe('1920-1080');
+      expect(parseAspectRatio('9:16')).toBe('1080-1920');
+      expect(parseAspectRatio('16:9')).toBe('1920-1080');
+      expect(parseAspectRatio(undefined)).toBe('1080-1920');
+      expect(parseAspectRatio(null)).toBe('1080-1920');
+      expect(parseAspectRatio('unsupported_ratio')).toBe('1080-1920');
+    });
+
+    it('validates standard aspect ratio strings with isStandardAspectRatio', () => {
+      expect(isStandardAspectRatio('1080-1920')).toBe(true);
+      expect(isStandardAspectRatio('1920-1080')).toBe(true);
+      expect(isStandardAspectRatio('9:16')).toBe(false);
+      expect(isStandardAspectRatio('16:9')).toBe(false);
+      expect(isStandardAspectRatio('1:1')).toBe(false);
+      expect(isStandardAspectRatio(null)).toBe(false);
+      expect(isStandardAspectRatio(1080)).toBe(false);
+    });
+
+    it('returns exact pixel dimensions from getAspectRatioDimensions', () => {
+      const vertical = getAspectRatioDimensions('1080-1920');
+      expect(vertical).toEqual({ width: 1080, height: 1920 });
+
+      const landscape = getAspectRatioDimensions('1920-1080');
+      expect(landscape).toEqual({ width: 1920, height: 1080 });
+    });
+
+    it('returns exact numeric aspect ratios from getAspectRatioNumeric', () => {
+      expect(getAspectRatioNumeric('1080-1920')).toBe(1080 / 1920);
+      expect(getAspectRatioNumeric('1920-1080')).toBe(1920 / 1080);
+    });
+
+    it('exports safe zones with backward-compatible alias', () => {
+      expect(DEFAULT_1080_1920_SAFE_ZONES).toBeDefined();
+      expect(DEFAULT_1080_1920_SAFE_ZONES[0].bottom).toBe(380);
+      expect(DEFAULT_9_16_SAFE_ZONES).toBe(DEFAULT_1080_1920_SAFE_ZONES);
     });
   });
 });

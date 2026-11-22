@@ -12,7 +12,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { buildVoiceoverPlan, validateVoiceoverPlan } from '../services/voiceover/VoiceoverPlan';
 
-const router = Router();
+const router: Router = Router();
 const db = new DatabaseService();
 
 // GET /api/voiceover/project/:id

@@ -3,7 +3,7 @@ export enum FramingLevel {
   TWO_SPEAKER = 'TWO_SPEAKER',       // 2. Two confident speakers alternating
   WIDE_SHOT = 'WIDE_SHOT',           // 3. Face available but low conf, or >2 speakers
   CENTER_CROP = 'CENTER_CROP',       // 4. No usable face/speaker track
-  SPLIT_SCREEN_STACK = 'SPLIT_SCREEN_STACK', // 5. Top/Bottom stacked 9:16 layout
+  SPLIT_SCREEN_STACK = 'SPLIT_SCREEN_STACK', // 5. Top/Bottom stacked 1080-1920 layout
   REACTION_SHOT = 'REACTION_SHOT',   // 6. Non-speaking listener reaction
   SCREEN_ACTION = 'SCREEN_ACTION'    // 7. Gameplay / screen recording HUD
 }
@@ -39,7 +39,7 @@ export interface CameraKeyframe {
 }
 
 export interface DirectorConfig {
-  targetAspectRatio: number; // e.g., 9/16 for vertical
+  targetAspectRatio: number; // e.g., 1080/1920 (0.5625) for 1080-1920 vertical, 1920/1080 (1.7778) for 1920-1080 landscape
   maxVelocityPxPerSec: number;
   jitterThresholdPx: number;
   headroomPaddingRatio: number; // Ratio of face height to add above the face
@@ -134,7 +134,7 @@ export interface DirectorQualityGate {
 export interface DirectorPlan {
   schemaVersion: '1.2.0';
   candidateId: string;
-  aspectRatio: number; // 9/16 = 0.5625
+  aspectRatio: number; // Standard numeric ratio: 1080/1920 = 0.5625 (1080-1920 vertical) or 1920/1080 = 1.7778 (1920-1080 landscape)
   genreProfile: DirectorProfileType;
   selectedPlanType: 'conservative' | 'contextual_punch' | 'speaker_aware';
   shots: DirectorShot[];

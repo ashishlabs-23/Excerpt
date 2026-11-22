@@ -180,7 +180,7 @@ export async function exportCustomClip(
     cuts?: Array<{ start: number; end: number }>;
     cropOffset?: number;
     framingMode?: string;
-    aspectRatio?: '9:16' | '1:1' | '16:9';
+    aspectRatio?: '1080-1920' | '1920-1080';
     quality?: 'high' | 'medium';
     captionStyle?: string;
     captionFontSize?: number;
@@ -242,6 +242,72 @@ export type ApiResult<T> =
   | { success: true; data: T; error?: never }
   | { success: false; error: { statusCode: number; message: string }; data?: never };
 
+export class ExcerptApiClient {
+  private baseUrl: string;
+
+  constructor(baseUrl: string = getApiBaseUrl()) {
+    this.baseUrl = baseUrl.replace(/\/$/, "");
+  }
+
+  async getJob(jobId: string): Promise<
+    | { success: true; data: any; error?: never }
+    | {
+        success: false;
+        error: {
+          type: 'AUTH_RLS_DENIED' | 'NETWORK_ERROR' | 'UNKNOWN' | 'HTTP_ERROR';
+          statusCode?: number;
+          message: string;
+        };
+        data?: never;
+      }
+  > {
+    try {
+      const response = await fetch(`${this.baseUrl}/api/video/jobs/${jobId}`);
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          return {
+            success: false,
+            error: {
+              type: 'AUTH_RLS_DENIED',
+              statusCode: response.status,
+              message: 'Authentication or access denied',
+            },
+          };
+        }
+        return {
+          success: false,
+          error: {
+            type: 'HTTP_ERROR',
+            statusCode: response.status,
+            message: `Request failed with status ${response.status}`,
+          },
+        };
+      }
+
+      try {
+        const data = await response.json();
+        return { success: true, data };
+      } catch (jsonErr: any) {
+        return {
+          success: false,
+          error: {
+            type: 'UNKNOWN',
+            message: jsonErr?.message || 'Malformed JSON response',
+          },
+        };
+      }
+    } catch (netErr: any) {
+      return {
+        success: false,
+        error: {
+          type: 'NETWORK_ERROR',
+          message: netErr?.message || 'Network error occurred',
+        },
+      };
+    }
+  }
+}
+
 export const apiClient = {
   createJob: async (videoUrl: string, numClips: number = 3): Promise<ApiResult<any>> => {
     try {
@@ -250,7 +316,10 @@ export const apiClient = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ videoUrl, numClips }),
       });
-      const data = await response.json().catch(() => ({}));
+      let data: any = {};
+      if (typeof response?.json === 'function') {
+        data = await response.json().catch(() => ({}));
+      }
       if (!response.ok) {
         return {
           success: false,

@@ -15,7 +15,7 @@ describe('Job Status Tracking & Realtime Updates (Step 4)', () => {
     inputUrl: 'https://youtube.com/watch?v=stage1',
     requestedClips: 3,
     rankingCriteria: { profile: 'standard', weights: { hook: 0.3 } } as any,
-    outputSpec: { aspectRatio: '9:16' } as any,
+    outputSpec: { aspectRatio: '1080-1920' } as any,
     childJobIds: [],
     artifacts: [],
     createdAt: new Date(),

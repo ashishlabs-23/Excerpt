@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { DatabaseService } from '../services/supabaseService';
 import { adminAuth } from '../middleware/adminAuth';
 
-const router = Router();
+const router: Router = Router();
 const db = new DatabaseService();
 
 router.use(adminAuth);

@@ -78,6 +78,23 @@ export class ClipRepository {
   }
 
   /**
+   * Lists unexpired clips for a specific job.
+   */
+  public async listClipsForJob(jobId: string): Promise<any[]> {
+    let clips: any[] = [];
+    try {
+      const jobWithClips = await this.db.getJobWithClips(jobId);
+      if (jobWithClips?.clips) clips = jobWithClips.clips;
+    } catch {}
+    if (!clips || clips.length === 0) {
+      try {
+        clips = (await firebaseDb.getClipsForJob(jobId)) || [];
+      } catch {}
+    }
+    return (clips || []).filter((c) => !isClipExpired(c));
+  }
+
+  /**
    * Lists unexpired clips for a user with fallback.
    */
   public async listClipsForUser(userId: string, limit = 50): Promise<any[]> {

@@ -3,6 +3,9 @@ import { CandidateGenerator } from '../candidates/CandidateGenerator';
 import { ScoredSegment, CandidateConstraints } from '../candidates/types';
 import { PipelineErrorCode } from '../errors/PipelineError';
 import { AcousticBoundarySnapper } from '../candidates/AcousticBoundarySnapper';
+import { AutoFlipKinematicEngine } from '../director/AutoFlipKinematicEngine';
+import { ConversationalPingPongDirector } from '../director/ConversationalPingPongDirector';
+import { PeakCutTeaserEngine } from '../candidates/PeakCutTeaserEngine';
 
 console.log('🧪 Starting Excerpt Clipping-Core QA Verification Suite...');
 
@@ -139,4 +142,79 @@ const defaultConstraints: CandidateConstraints = {
   console.log(`  ✅ Test 6 Passed: Acoustic Boundary Snapped cleanly to [${snap.startSec}s, ${snap.endSec}s] with Zero Bleed`);
 }
 
-console.log('\n🎉 ALL QA TESTS PASSED CLEANLY (6/6 Invariants Verified)!');
+// Test 7: AutoFlip Kinematic Reframing Engine (CVPR 2020)
+{
+  const frames = [
+    { timestampMs: 0, faces: [{ bbox: { x: 200, y: 100, width: 100, height: 100 }, confidence: 0.9 }] },
+    { timestampMs: 500, faces: [{ bbox: { x: 220, y: 100, width: 100, height: 100 }, confidence: 0.9 }] },
+    { timestampMs: 1000, faces: [{ bbox: { x: 1400, y: 100, width: 100, height: 100 }, confidence: 0.9 }], isShotBoundary: true },
+    { timestampMs: 1500, faces: [{ bbox: { x: 1420, y: 100, width: 100, height: 100 }, confidence: 0.9 }] },
+  ];
+  const plan = AutoFlipKinematicEngine.planReframing(frames, 1920, 1080, {
+    maxVelocityPxPerSec: 500,
+  });
+  assert.strictEqual(plan.shotCount, 2);
+  assert.strictEqual(plan.keyframes[0].cameraMode, 'CUT');
+  assert.strictEqual(plan.keyframes[2].cameraMode, 'CUT');
+  for (const kf of plan.keyframes) {
+    const speed = Math.hypot(kf.velocity.vx, kf.velocity.vy);
+    assert.ok(speed <= 501.0, `Speed ${speed} exceeded limit 500`);
+  }
+  console.log(`  ✅ Test 7 Passed: AutoFlip Kinematic Reframing Verified (2 shots, max speed: ${plan.maxObservedVelocityPxPerSec} px/s)`);
+}
+
+// Test 8: Conversational Multi-Speaker Ping-Pong Director
+{
+  const turns = [
+    { speakerId: 'host', startMs: 0, endMs: 1200 },
+    { speakerId: 'guest', startMs: 1400, endMs: 2500 },
+    { speakerId: 'host', startMs: 2700, endMs: 3800 },
+    { speakerId: 'guest', startMs: 4000, endMs: 5000 },
+  ];
+  const tracks = [
+    { speakerId: 'host', timestampMs: 0, bbox: { x: 300, y: 200, width: 200, height: 200 } },
+    { speakerId: 'guest', timestampMs: 0, bbox: { x: 1200, y: 200, width: 200, height: 200 } },
+  ];
+  const result = ConversationalPingPongDirector.directConversation(turns, tracks, 5000, 1920, 1080);
+  assert.ok(result.cuts.length >= 1);
+  const hasSplit = result.cuts.some(c => c.layout === 'SPLIT_SCREEN_STACK');
+  assert.strictEqual(hasSplit, true);
+  assert.ok(result.splitScreenRatio > 0);
+  console.log(`  ✅ Test 8 Passed: Conversational Ping-Pong Director Verified (Split-Screen Ratio: ${(result.splitScreenRatio * 100).toFixed(0)}%)`);
+}
+
+// Test 9: PeakCut Audio Saliency & Teaser Cold-Open Re-Sequencing
+{
+  const candidate = {
+    candidateId: 'cand_test',
+    startSec: 10.0,
+    endSec: 40.0,
+    initialScore: 0.85,
+  };
+  const words = [
+    { word: 'Hello', start: 10.0, end: 10.5 },
+    { word: 'welcome', start: 10.5, end: 11.0 },
+    { word: 'This', start: 30.0, end: 30.3 },
+    { word: 'is', start: 30.3, end: 30.5 },
+    { word: 'the', start: 30.5, end: 30.7 },
+    { word: 'insane', start: 30.7, end: 31.2 },
+    { word: 'truth', start: 31.2, end: 31.8 },
+    { word: 'now', start: 31.8, end: 32.2 },
+  ];
+  const loudness = [
+    { timestampSec: 10.0, lufs: -22.0 },
+    { timestampSec: 20.0, lufs: -20.0 },
+    { timestampSec: 30.5, lufs: -10.0 },
+    { timestampSec: 31.0, lufs: -9.5 },
+    { timestampSec: 31.5, lufs: -11.0 },
+    { timestampSec: 35.0, lufs: -22.0 },
+  ];
+  const plan = PeakCutTeaserEngine.buildTeaserPlan(candidate, words, loudness);
+  assert.strictEqual(plan.hasTeaserHook, true);
+  assert.strictEqual(plan.resequencedSegments.length, 2);
+  assert.strictEqual(plan.resequencedSegments[0].role, 'TEASER_HOOK');
+  assert.strictEqual(plan.resequencedSegments[1].role, 'NARRATIVE_SETUP');
+  console.log(`  ✅ Test 9 Passed: PeakCut Teaser Cold-Open Re-Sequencing Verified (+${(plan.saliencyBoost * 100).toFixed(1)}% boost)`);
+}
+
+console.log('\n🎉 ALL QA TESTS PASSED CLEANLY (9/9 Invariants Verified)!');

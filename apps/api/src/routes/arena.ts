@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { supabase } from '../services/supabaseService';
 
-const router = Router();
+const router: Router = Router();
 
 /**
  * GET /api/system/arena/candidates

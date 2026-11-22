@@ -8,7 +8,7 @@ export interface PipelineConfigDefaults {
   hookWeight: number;
   storyWeight: number;
   maxVideoDurationSeconds: number;
-  preferredAspectRatio: "9:16" | "1:1" | "16:9";
+  preferredAspectRatio: "1080-1920" | "1920-1080";
   enableLiveAnalysis: boolean;
 }
 
@@ -18,7 +18,7 @@ export const DEFAULT_PIPELINE_CONFIG: PipelineConfigDefaults = {
   hookWeight: 0.40,
   storyWeight: 0.35,
   maxVideoDurationSeconds: 1800,
-  preferredAspectRatio: "9:16",
+  preferredAspectRatio: "1080-1920",
   enableLiveAnalysis: true,
 };
 

@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { requireUserJWT } from '../middleware/firebaseAuth';
 import { supabase } from '../services/supabaseService';
 
-const router = Router();
+const router: Router = Router();
 
 /**
  * @route   POST /api/tournament/log

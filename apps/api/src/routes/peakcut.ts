@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { audioPeakDetector } from '../services/intelligence/AudioPeakDetector';
 import { requireUserJWT } from '../middleware/auth';
 
-const router = Router();
+const router: Router = Router();
 
 /**
  * GET /api/peakcut/presets
