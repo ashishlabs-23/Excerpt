@@ -195,11 +195,12 @@ async function bootstrap() {
   app.use(bodyParser.urlencoded({ extended: true }));
   app.use(requestLogger);
   const tempCandidates = [
+    process.env.EXCERPT_TEMP_DIR,
     path.resolve(process.cwd(), 'temp'),
     path.resolve(process.cwd(), '../../temp'),
     path.resolve(__dirname, '../../../temp'),
     path.resolve(__dirname, '../../../../temp'),
-  ];
+  ].filter(Boolean) as string[];
   const rootTempDir = tempCandidates.find(d => fs.existsSync(d)) || path.resolve(process.cwd(), 'temp');
   const jobsCandidates = [
     path.join(rootTempDir, 'jobs'),
