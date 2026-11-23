@@ -77,7 +77,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
   const [avoidSimilarClips, setAvoidSimilarClips] = useState<'strict' | 'balanced' | 'explore'>("balanced");
   const [generationMode, setGenerationMode] = useState<'draft' | 'quality'>("draft");
   const [aspectRatio, setAspectRatio] = useState<'1080-1920' | '1920-1080'>('1080-1920');
-  const [framingMode, setFramingMode] = useState<'fit_headline' | 'smart_crop' | 'fit_blur' | 'face_focus' | 'split_stack' | 'widescreen'>('fit_headline');
+  const [framingMode, setFramingMode] = useState<'fit_headline' | 'fit_letterbox' | 'smart_crop' | 'fit_blur' | 'face_focus' | 'split_stack' | 'widescreen'>('smart_crop');
   const [captionPreset, setCaptionPreset] = useState<'tiktok' | 'submagic' | 'hormozi' | 'minimal'>('tiktok');
   const [isDragging, setIsDragging] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<{
@@ -142,7 +142,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
           avoidSimilarClips,
           generationMode,
           aspectRatio,
-          framingMode: aspectRatio === '1920-1080' ? (framingMode === 'widescreen' ? 'widescreen' : 'fit_headline') : framingMode,
+          framingMode: aspectRatio === '1920-1080' ? 'widescreen' : framingMode,
           captionPreset: captionPreset,
           captionStyle: captionPreset,
         }),
@@ -188,7 +188,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
     formData.append("avoidSimilarClips", avoidSimilarClips);
     formData.append("generationMode", generationMode);
     formData.append("aspectRatio", aspectRatio);
-    formData.append("framingMode", aspectRatio === '1920-1080' ? (framingMode === 'widescreen' ? 'widescreen' : 'fit_headline') : framingMode);
+    formData.append("framingMode", aspectRatio === '1920-1080' ? 'widescreen' : framingMode);
     formData.append("captionPreset", captionPreset);
     formData.append("captionStyle", captionPreset);
     const xhr = new XMLHttpRequest();
@@ -450,7 +450,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                     type="button"
                     onClick={() => {
                       setAspectRatio('1920-1080');
-                      if (framingMode !== 'widescreen' && framingMode !== 'fit_headline') setFramingMode('fit_headline');
+                      setFramingMode('widescreen');
                     }}
                     className={`flex items-start gap-4 p-5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden group ${aspectRatio === '1920-1080'
                         ? "border-primary bg-primary/[0.08] shadow-[0_0_30px_rgba(200,119,64,0.18)] ring-1 ring-primary/40"
@@ -498,6 +498,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                       {aspectRatio === '1080-1920' ? (
                         <>
                           <option value="smart_crop">🎯 Smart Pan & Scan (Active Speaker Centered)</option>
+                          <option value="fit_letterbox">📱 Letterbox / Fit with Bottom Subtitles (Uncropped Reference)</option>
                           <option value="fit_headline">📱 1080-1920 Fit + Top Headline (PeakCut Meme Card)</option>
                           <option value="fit_blur">🌫️ Ambient Blur (Stream VODs & Gaming)</option>
                           <option value="face_focus">🔍 Face Focus Punch-in (1.35x Zoom)</option>
@@ -505,21 +506,20 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                         </>
                       ) : (
                         <>
-                          <option value="fit_headline">📱 1080-1920 Meme Card (Inside Vertical with Top Hook Headline)</option>
                           <option value="widescreen">🖥️ 1920-1080 Native Desktop Widescreen (Full 1080p Horizontal)</option>
                         </>
                       )}
                     </select>
                     <p className="text-[10px] text-white/40 mt-1.5 leading-relaxed">
                       {aspectRatio === '1080-1920'
-                        ? framingMode === 'fit_headline'
-                          ? 'Centers uncropped video in 1080-1920 canvas with bold hook headline on top and subtitles below.'
-                          : framingMode === 'fit_blur'
-                            ? 'Centers crisp video over dynamic blurred background.'
-                            : 'Dynamically tracks the speaker to fill the 1080-1920 vertical mobile screen.'
-                        : framingMode === 'fit_headline'
-                          ? 'Fits uncropped video inside 1080-1920 vertical short with bold top headline (TikTok/Reels style).'
-                          : 'Exports original 1920-1080 horizontal landscape video for YouTube or desktop.'}
+                        ? framingMode === 'fit_letterbox'
+                          ? 'Centers uncropped 16:9 video with clean black letterbox padding and captions in the bottom black bar.'
+                          : framingMode === 'fit_headline'
+                            ? 'Centers uncropped video in 1080-1920 canvas with bold hook headline on top and subtitles below.'
+                            : framingMode === 'fit_blur'
+                              ? 'Centers crisp video over dynamic blurred background.'
+                              : 'Dynamically tracks the speaker to fill the 1080-1920 vertical mobile screen.'
+                        : 'Exports original 1920-1080 horizontal landscape video for YouTube or desktop with zero crop or offsets.'}
                     </p>
                   </div>
 

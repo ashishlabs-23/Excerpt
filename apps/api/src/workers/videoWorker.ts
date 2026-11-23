@@ -2053,9 +2053,10 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
       
       dbClips.push(dbClip);
 
-      const effectiveFraming1 = (data as any).framingMode || ((data as any).aspectRatio === '16:9' ? 'fit_headline' : 'smart_crop');
+      const is169_1 = (data as any).aspectRatio === '16:9' || (data as any).aspectRatio === '1920-1080';
+      const effectiveFraming1 = (data as any).framingMode || (is169_1 ? 'widescreen' : 'smart_crop');
       const rawHook1 = hookText || (clip as any)?.title || '';
-      const finalHook1 = (effectiveFraming1 === 'fit_headline' || effectiveFraming1 === 'fit_letterbox')
+      const finalHook1 = (effectiveFraming1 === 'fit_headline')
         ? aiService.formatViralMemeHeadline(rawHook1)
         : rawHook1;
 
@@ -2071,7 +2072,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
           clipWords: rawClipWords,
           // Fix 7: Declare coordinate system explicitly so renderWorker never has to guess
           wordsAreAbsolute: true,
-          cropPlan: ((data as any)?.aspectRatio === '16:9' || (data as any)?.framingMode === 'fit_headline' || (data as any)?.framingMode === 'fit_letterbox') ? null : cropPlan,
+          cropPlan: (is169_1 || (data as any)?.framingMode === 'fit_headline' || (data as any)?.framingMode === 'fit_letterbox') ? null : cropPlan,
           jumpCutPlan: jumpCutPlan,
           hookText: finalHook1,
           generationMode: userRequestedMode,
@@ -2240,9 +2241,10 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
     for (const rj of renderPlan.renderJobs) {
       const clip = dbClips.find((c: any) => c.id === rj.clipId);
       const rawClip = clips.find((c: any) => c.id === rj.clipId || c.metadata?.id === rj.clipId);
-      const effectiveFraming2 = (data as any)?.framingMode || (requestedAspectRatio === '16:9' ? 'fit_headline' : 'smart_crop');
+      const is169_2 = requestedAspectRatio === '16:9' || requestedAspectRatio === '1920-1080' || (data as any)?.aspectRatio === '16:9' || (data as any)?.aspectRatio === '1920-1080';
+      const effectiveFraming2 = (data as any)?.framingMode || (is169_2 ? 'widescreen' : 'smart_crop');
       const rawHook2 = (clip as any)?.metadata?.hook || (rawClip as any)?.hook || clip?.title || rawClip?.title || '';
-      const finalHook2 = (effectiveFraming2 === 'fit_headline' || effectiveFraming2 === 'fit_letterbox')
+      const finalHook2 = (effectiveFraming2 === 'fit_headline')
         ? aiService.formatViralMemeHeadline(rawHook2)
         : rawHook2;
 
@@ -2257,7 +2259,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
           (w: any) => typeof w.start === 'number' && typeof w.end === 'number' && w.end > (clip?.start_time ?? 0) && w.start < (clip?.end_time ?? 60)
         ),
         wordsAreAbsolute: true,
-        cropPlan: (requestedAspectRatio === '16:9' || (data as any)?.framingMode === 'fit_headline' || (data as any)?.framingMode === 'fit_letterbox') ? null : ((clip as any)?.metadata?.nexus?.crop_plan || (rawClip as any)?.metadata?.nexus?.crop_plan || (clip as any)?.cropPlan || null),
+        cropPlan: (is169_2 || (data as any)?.framingMode === 'fit_headline' || (data as any)?.framingMode === 'fit_letterbox') ? null : ((clip as any)?.metadata?.nexus?.crop_plan || (rawClip as any)?.metadata?.nexus?.crop_plan || (clip as any)?.cropPlan || null),
         jumpCutPlan: (clip as any)?.metadata?.jump_cut_plan || (rawClip as any)?.jump_cut_plan || null,
         composition: rj.composition || null,
         aspectRatio: rj.aspectRatio || requestedAspectRatio,

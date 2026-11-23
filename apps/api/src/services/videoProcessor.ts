@@ -198,7 +198,7 @@ interface SmartCropPoint {
 }
 
 export interface SmartCropPlan {
-  mode: 'center' | 'static' | 'dynamic' | 'split_stack' | 'widescreen_preserve' | 'widescreen_ambient_blur' | 'fit_blur' | 'fit_headline' | 'kinematic_autoflip';
+  mode: 'center' | 'static' | 'dynamic' | 'split_stack' | 'widescreen_preserve' | 'widescreen_ambient_blur' | 'fit_blur' | 'fit_headline' | 'fit_letterbox' | 'kinematic_autoflip';
   xExpression: string;
   yExpression: string;
   debug: string;
@@ -261,6 +261,10 @@ class UserFacingFailure extends Error {
     this.retryable = options.retryable ?? false;
   }
 }
+
+// ── Aspect Ratio Normalization Helper ──────────────────────────────────────────
+export const isLandscapeAspect = (aspect?: string): boolean =>
+  aspect === '16:9' || aspect === '1920-1080';
 
 export class VideoProcessor {
   private redactSensitivePaths(rawMessage: string): string {
@@ -614,7 +618,7 @@ export class VideoProcessor {
     start: number,
     duration: number,
     nexusCropPlan?: any,
-    targetAspect: '9:16' | '1:1' | '16:9' = '9:16',
+    targetAspect: '9:16' | '1:1' | '16:9' | string = '9:16',
     framingMode: string = 'smart_crop',
     options?: {
       enablePatternInterrupts?: boolean;
@@ -634,44 +638,11 @@ export class VideoProcessor {
     const isInputVertical = inputHeight > inputWidth;
 
     // ────────────────────────────────────────────────────────────────────────
-    // 0. AutoFlip CVPR 2020 Kinematic Reframing Filter (if provided in crop plan)
+    // 0. WIDESCREEN 16:9 / 1920-1080 OUTPUT (Desktop / YouTube / Uncropped Widescreen)
+    // Priority check: Never crop, zoom, or apply face-centering/kinematic tracking
+    // to 16:9 / 1920-1080 landscape outputs.
     // ────────────────────────────────────────────────────────────────────────
-    if (nexusCropPlan?.kinematicFilter) {
-      console.log(`[VideoProcessor]: AutoFlip Kinematic Trajectory Filter provided -> Using dynamic cinematic crop.`);
-      return {
-        cropFilter: nexusCropPlan.kinematicFilter,
-        cropPlan: {
-          mode: 'kinematic_autoflip',
-          xExpression: 'kinematic',
-          yExpression: 'kinematic',
-          debug: 'AutoFlip CVPR 2020 Kinematic Trajectory Filter applied',
-        }
-      };
-    }
-
-    // ────────────────────────────────────────────────────────────────────────
-    // 1. WIDESCREEN 16:9 RESOLUTION LOGIC
-    // ────────────────────────────────────────────────────────────────────────
-    // 1. 16:9 FIT LETTERBOX WITH TOP HEADLINE (Meme / Hook Card for Shorts & Reels)
-    // ────────────────────────────────────────────────────────────────────────
-    if (framingMode === 'fit_headline' || framingMode === 'fit_letterbox' || framingMode === 'fit_card') {
-      console.log(`[VideoProcessor]: 16:9 fit_headline requested -> Centering 16:9 video inside 9:16 canvas with black padding.`);
-      const cropFilter = `scale=1080:608:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`;
-      return {
-        cropFilter,
-        cropPlan: {
-          mode: 'fit_headline',
-          xExpression: '0',
-          yExpression: '0',
-          debug: '16:9 fit letterbox (1080x608 inside 1080x1920 black canvas for top headline & bottom subtitles)',
-        }
-      };
-    }
-
-    // ────────────────────────────────────────────────────────────────────────
-    // 2. WIDESCREEN 16:9 OUTPUT (Desktop / YouTube or Fit Card)
-    // ────────────────────────────────────────────────────────────────────────
-    if (targetAspect === '16:9') {
+    if (isLandscapeAspect(targetAspect)) {
       if (isInputVertical) {
         console.log(`[VideoProcessor]: 16:9 output requested for vertical video -> Applying ambient blurred backdrop.`);
         const cropFilter = `split[bg][fg];[bg]scale=1920:1080:flags=bicubic,boxblur=25:5[blurred];[fg]scale=-2:1080:flags=lanczos[sharp];[blurred][sharp]overlay=(W-w)/2:0,setsar=1`;
@@ -697,6 +668,55 @@ export class VideoProcessor {
           }
         };
       }
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
+    // 1. AutoFlip CVPR 2020 Kinematic Reframing Filter (if provided in crop plan)
+    // ────────────────────────────────────────────────────────────────────────
+    if (nexusCropPlan?.kinematicFilter) {
+      console.log(`[VideoProcessor]: AutoFlip Kinematic Trajectory Filter provided -> Using dynamic cinematic crop.`);
+      return {
+        cropFilter: nexusCropPlan.kinematicFilter,
+        cropPlan: {
+          mode: 'kinematic_autoflip',
+          xExpression: 'kinematic',
+          yExpression: 'kinematic',
+          debug: 'AutoFlip CVPR 2020 Kinematic Trajectory Filter applied',
+        }
+      };
+    }
+
+    // ────────────────────────────────────────────────────────────────────────
+    // 2. 9:16 VERTICAL LETTERBOX / FIT MODES
+    // ────────────────────────────────────────────────────────────────────────
+    // 2A. Mode B: Clean Letterbox Fit with Bottom Subtitles (matching reference image)
+    if (framingMode === 'fit_letterbox') {
+      console.log(`[VideoProcessor]: 9:16 fit_letterbox requested -> Centering 16:9 video inside 9:16 canvas with clean black letterbox padding.`);
+      const cropFilter = `scale=1080:608:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`;
+      return {
+        cropFilter,
+        cropPlan: {
+          mode: 'fit_letterbox',
+          xExpression: '0',
+          yExpression: '0',
+          debug: '1080x1920 letterbox (1080x608 centered with bottom subtitles)',
+        }
+      };
+    }
+
+    // 2B. Meme / Hook Card with Top Headline
+    if (framingMode === 'fit_headline' || framingMode === 'fit_card') {
+      console.log(`[VideoProcessor]: 16:9 fit_headline requested -> Centering 16:9 video inside 9:16 canvas with black padding.`);
+      const cropFilter = `scale=1080:608:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`;
+      return {
+        cropFilter,
+        cropPlan: {
+          mode: 'fit_headline',
+          xExpression: '0',
+          yExpression: '0',
+          debug: '16:9 fit letterbox (1080x608 inside 1080x1920 black canvas for top headline & bottom subtitles)',
+        }
+      };
     }
 
     // ────────────────────────────────────────────────────────────────────────
@@ -1061,7 +1081,7 @@ export class VideoProcessor {
           }
         );
 
-        const is169 = targetAspect === '16:9';
+        const is169 = isLandscapeAspect(targetAspect);
         const targetW = is169 ? 1920 : 1080;
         const targetH = is169 ? 1080 : 1920;
 
@@ -1123,12 +1143,14 @@ export class VideoProcessor {
           const fontPath = 'C\\:/Windows/Fonts/arial.ttf';
           const fontOption = fs.existsSync('C:/Windows/Fonts/arial.ttf') ? `:fontfile='${fontPath}'` : '';
           const dur = Math.max(0.1, totalDurationSec || duration);
+          const progressY = is169 ? 1065 : 1905;
+          const progressW = targetW;
           const hookFilters = [
-            `drawbox=x=60:y=80:w=960:h=85:color=black@0.8:t=fill:enable='lt(t,4.5)'`,
+            `drawbox=x=60:y=80:w=${Math.round(targetW - 120)}:h=85:color=black@0.8:t=fill:enable='lt(t,4.5)'`,
             `drawbox=x=60:y=80:w=12:h=85:color=red@1.0:t=fill:enable='lt(t,4.5)'`,
             `drawtext=text='${safeHook}'${fontOption}:fontsize=34:fontcolor=white:x=(w-text_w)/2+10:y=105:enable='lt(t,4.5)'`,
-            `drawbox=x=0:y=1905:w=1080:h=15:color=white@0.2:t=fill`,
-            `drawbox=x=0:y=1905:w='1080*(t/${dur})':h=15:color=yellow@0.95:t=fill`
+            `drawbox=x=0:y=${progressY}:w=${progressW}:h=15:color=white@0.2:t=fill`,
+            `drawbox=x=0:y=${progressY}:w='${progressW}*(t/${dur})':h=15:color=yellow@0.95:t=fill`
           ].join(',');
           const nextV = '[v_hook]';
           filterParts.push(`${currentV}${hookFilters}${nextV}`);
@@ -1461,7 +1483,26 @@ export class VideoProcessor {
         // the correct output resolution. Subtitle burn-in and jump-cut select
         // filters are appended afterwards.
         // ────────────────────────────────────────────────────────────────────────
-        if (framingMode === 'split_stack') {
+        const is169 = isLandscapeAspect(targetAspect);
+
+        if (is169) {
+          // ── Widescreen 16:9 / 1920-1080 Landscape Output ────────────────────
+          // Complete original uncropped frame preserved with zero cropping
+          const targetW = isMediumQuality ? 1280 : 1920;
+          const targetH = isMediumQuality ? 720 : 1080;
+          if (isInputVertical) {
+            baseFilters.push(`split[bg][fg];[bg]scale=${targetW}:${targetH}:flags=bicubic,boxblur=25:5[blurred];[fg]scale=-2:${targetH}:flags=lanczos[sharp];[blurred][sharp]overlay=(W-w)/2:0,setsar=1`);
+          } else {
+            baseFilters.push(`scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`);
+          }
+        } else if (framingMode === 'fit_letterbox' || framingMode === 'fit_headline' || framingMode === 'fit_card') {
+          // ── 9:16 Letterbox / Fit Mode (Reference Image Format) ─────────────
+          // Uncropped 16:9 video centered with black letterbox bars top and bottom
+          const targetW = isMediumQuality ? 720 : 1080;
+          const targetH = isMediumQuality ? 1280 : 1920;
+          const vidH = roundEven((targetW * 9) / 16);
+          baseFilters.push(`scale=${targetW}:${vidH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`);
+        } else if (framingMode === 'split_stack') {
           // ── Split Stack: facecam (top 30%) + gameplay (bottom 70%) ──────────
           // Assumes source already has facecam overlay or is a single stream.
           // We use a vstack of two equal-height crops:
@@ -1718,11 +1759,12 @@ export class VideoProcessor {
     const targetAspect = options.aspectRatio || '9:16';
     const isMediumQuality = options.quality === 'medium';
 
-    const targetW = targetAspect === '16:9' ? (isMediumQuality ? 1280 : 1920) : (isMediumQuality ? 720 : 1080);
-    const targetH = targetAspect === '16:9' ? (isMediumQuality ? 720 : 1080) : (isMediumQuality ? 1280 : 1920);
+    const is169 = isLandscapeAspect(targetAspect);
+    const targetW = is169 ? (isMediumQuality ? 1280 : 1920) : (isMediumQuality ? 720 : 1080);
+    const targetH = is169 ? (isMediumQuality ? 720 : 1080) : (isMediumQuality ? 1280 : 1920);
 
     let baseFilters: string[] = [];
-    baseFilters.push(`scale=${targetW}:${targetH}:flags=lanczos`);
+    baseFilters.push(`scale=${targetW}:${targetH}:force_original_aspect_ratio=decrease,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`);
 
     if (options.subtitlePath && fs.existsSync(options.subtitlePath)) {
       const safeAssPath = path.resolve(options.subtitlePath).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\\\'");

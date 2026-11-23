@@ -11,12 +11,14 @@ import {
   Layers, ScanFace, Focus
 } from 'lucide-react';
 
-export type FramingMode = 'smart_crop' | 'split_stack' | 'ambient_blur' | 'face_focus' | 'fit_headline';
+export type FramingMode = 'smart_crop' | 'fit_letterbox' | 'fit_headline' | 'split_stack' | 'ambient_blur' | 'face_focus';
 
 export interface ExportOptions {
   aspectRatio: '1080-1920' | '1920-1080';
   quality: 'high' | 'medium';
   format: 'mp4';
+  framingMode?: string;
+  cropOffset?: number;
 }
 
 interface EditorSidebarProps {
@@ -78,6 +80,24 @@ const FRAMING_PRESETS: {
   preview: string;
 }[] = [
   {
+    id: 'smart_crop',
+    name: 'Smart Crop',
+    tag: 'Dynamic Track',
+    desc: 'AI-driven center crop. The active speaker is always framed perfectly in the 1080-1920 window.',
+    accent: 'text-primary',
+    accentBg: 'bg-primary/10 border-primary/40',
+    preview: '🎯',
+  },
+  {
+    id: 'fit_letterbox',
+    name: 'Letterbox Fit',
+    tag: 'Reference Fit',
+    desc: 'Uncropped 16:9 video centered with clean black letterbox padding and captions in the bottom black bar.',
+    accent: 'text-amber-400',
+    accentBg: 'bg-amber-500/10 border-amber-500/40',
+    preview: '📱',
+  },
+  {
     id: 'fit_headline',
     name: '1080-1920 Fit + Headline',
     tag: 'PeakCut Card',
@@ -85,15 +105,6 @@ const FRAMING_PRESETS: {
     accent: 'text-emerald-400',
     accentBg: 'bg-emerald-500/10 border-emerald-500/40',
     preview: '📱',
-  },
-  {
-    id: 'smart_crop',
-    name: 'Smart Crop',
-    tag: 'Default',
-    desc: 'AI-driven center crop. The active speaker is always framed perfectly in the 1080-1920 window.',
-    accent: 'text-primary',
-    accentBg: 'bg-primary/10 border-primary/40',
-    preview: '🎯',
   },
   {
     id: 'split_stack',
@@ -187,7 +198,13 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
     if (onChangeAspectRatio) onChangeAspectRatio(val);
   };
 
-  const handleExport = () => onExport({ aspectRatio, quality, format: 'mp4' });
+  const handleExport = () => onExport({
+    aspectRatio,
+    quality,
+    format: 'mp4',
+    framingMode: aspectRatio === '1920-1080' ? 'widescreen' : framingMode,
+    cropOffset: aspectRatio === '1920-1080' ? 0 : cropOffset,
+  });
 
   const formatDuration = (s?: number) => {
     if (!s) return '--';
@@ -561,8 +578,8 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
               </div>
             </div>
 
-            {/* Fine-tune offset — only shown for smart_crop */}
-            {framingMode === 'smart_crop' && (
+            {/* Fine-tune offset — only shown for smart_crop on vertical (hidden for 1920-1080 landscape) */}
+            {framingMode === 'smart_crop' && aspectRatio !== '1920-1080' && (
               <div className="space-y-4">
                 <div className="text-[9px] text-slate-400 font-black uppercase tracking-[0.2em] flex items-center justify-between">
                   <span className="flex items-center gap-2">
@@ -598,6 +615,18 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
             )}
 
             {/* Framing mode hint cards */}
+            {aspectRatio === '1920-1080' && (
+              <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-[9px] text-blue-300 leading-relaxed space-y-1">
+                <p className="font-black text-[10px] text-blue-200">🖥️ 1920-1080 Uncropped Landscape</p>
+                <p>Preserves full horizontal camera frame without cropping, zooming, or face-centering offsets.</p>
+              </div>
+            )}
+            {framingMode === 'fit_letterbox' && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[9px] text-amber-300 leading-relaxed space-y-1">
+                <p className="font-black text-[10px] text-amber-200">📱 Letterbox / Fit with Bottom Subtitles</p>
+                <p>Centers your entire uncropped 16:9 video inside a 1080-1920 canvas with clean black bars. Subtitles are placed in the bottom bar with no top headline clutter, matching the reference format.</p>
+              </div>
+            )}
             {framingMode === 'fit_headline' && (
               <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-[9px] text-emerald-300 leading-relaxed space-y-1">
                 <p className="font-black text-[10px] text-emerald-200">📱 1080-1920 Fit + Headline Card (PeakCut)</p>

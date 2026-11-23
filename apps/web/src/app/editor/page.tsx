@@ -443,12 +443,16 @@ function ClipEditorContent() {
         });
       }
 
+      const isLandscapeExport = opts.aspectRatio === '1920-1080';
+      const effectiveFramingMode = isLandscapeExport ? 'widescreen' : (opts.framingMode || framingMode);
+      const effectiveCropOffset = isLandscapeExport ? 0 : (opts.cropOffset ?? cropOffset);
+
       await exportCustomClip(videoData.id, fileName, {
         trimIn,
         trimOut,
         cuts: cuts.length > 0 ? cuts : undefined,
-        cropOffset,
-        framingMode,
+        cropOffset: effectiveCropOffset,
+        framingMode: effectiveFramingMode,
         aspectRatio: opts.aspectRatio,
         quality: opts.quality,
         captionStyle,

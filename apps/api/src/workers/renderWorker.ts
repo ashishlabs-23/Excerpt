@@ -248,7 +248,8 @@ export async function processRenderJob(renderJob: any) {
               || (renderJob.payload as any)?.caption_preset
               || captionPolicy.style
               || 'submagic';
-            const effectiveFraming = (payload.framingMode as string) || (payload.aspectRatio === '16:9' ? 'fit_headline' : 'smart_crop');
+            const is169 = payload.aspectRatio === '16:9' || payload.aspectRatio === '1920-1080';
+            const effectiveFraming = (payload.framingMode as string) || (is169 ? 'widescreen' : 'smart_crop');
             const headline = (renderJob.payload as any)?.hookText || (renderJob.payload as any)?.title || '';
 
             captionService.generateASS(
@@ -257,9 +258,9 @@ export async function processRenderJob(renderJob: any) {
               requestedStyle,
               clipDurationSec,
               {
-                aspectRatio: (payload.aspectRatio as '9:16' | '16:9') || '9:16',
+                aspectRatio: is169 ? '16:9' : '9:16',
                 framingMode: effectiveFraming,
-                headlineText: (effectiveFraming === 'fit_headline' || effectiveFraming === 'fit_letterbox' || effectiveFraming === 'fit_card') ? headline : undefined,
+                headlineText: (effectiveFraming === 'fit_headline') ? headline : undefined,
                 speakerFaces: payload.faceData,
               }
             );
@@ -319,13 +320,14 @@ export async function processRenderJob(renderJob: any) {
       const renderStart = Date.now();
       const subtitleToBurn = (hasCaptions && fs.existsSync(assFilePath)) ? assFilePath : undefined;
 
+      const is169 = payload.aspectRatio === '16:9' || payload.aspectRatio === '1920-1080';
       let effectiveCropPlan = cropPlan;
-      if (payload.faceData && (payload.enableKinematicCrop || payload.kinematic)) {
+      if (!is169 && payload.faceData && (payload.enableKinematicCrop || payload.kinematic) && payload.framingMode !== 'fit_headline' && payload.framingMode !== 'fit_letterbox') {
         try {
           const kinematicCropService = new KinematicCropService();
           const dims = await processor.getVideoDimensions(videoPath).catch(() => ({ width: 1920, height: 1080 }));
-          const targetW = payload.aspectRatio === '16:9' ? 1920 : 1080;
-          const targetH = payload.aspectRatio === '16:9' ? 1080 : 1920;
+          const targetW = 1080;
+          const targetH = 1920;
           const trajectory = kinematicCropService.computeTrajectory(
             payload.faceData,
             dims.width,
@@ -351,14 +353,14 @@ export async function processRenderJob(renderJob: any) {
         cleanOutputPath: cleanOutputPath,
         start: clipStart,
         duration: clipDurationSec,
-        cropPlan: (payload.aspectRatio === '16:9' || payload.framingMode === 'fit_headline' || payload.framingMode === 'fit_letterbox') ? null : effectiveCropPlan,
+        cropPlan: (is169 || payload.framingMode === 'fit_headline' || payload.framingMode === 'fit_letterbox') ? null : effectiveCropPlan,
         subtitlePath: subtitleToBurn,
         bRollClips: renderedClips.length > 0 ? renderedClips : undefined,
         hookText: (PHASE_E_BROLL_ENABLED && hookText) ? hookText : undefined,
         totalDurationSec: actualRenderedDurationSec,
         generationMode,
-        aspectRatio: (payload.aspectRatio as '9:16' | '1:1' | '16:9') || '9:16',
-        framingMode: (payload.framingMode as string) || (payload.aspectRatio === '16:9' ? 'fit_headline' : 'smart_crop'),
+        aspectRatio: is169 ? '16:9' : ((payload.aspectRatio as '9:16' | '1:1' | '16:9') || '9:16'),
+        framingMode: (payload.framingMode as string) || (is169 ? 'widescreen' : 'smart_crop'),
       });
       cropMs = Date.now() - renderStart;
       captionMs = 0; // Unified into single pass

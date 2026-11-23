@@ -26,7 +26,7 @@ export class QueueService {
     minDuration?: number;
     maxDuration?: number;
     durationPolicy?: any;
-    aspectRatio?: '9:16' | '16:9';
+    aspectRatio?: '9:16' | '16:9' | '1080-1920' | '1920-1080' | string;
     framingMode?: string;
     caption_style?: string;
     captionPreset?: string;
@@ -96,6 +96,10 @@ export class QueueService {
           intent: data.intent || 'viral',
           avoidSimilarClips: data.avoidSimilarClips || 'balanced',
           generation_mode: data.generationMode || 'draft',
+          aspectRatio: data.aspectRatio || '9:16',
+          framingMode: data.framingMode || (data.aspectRatio === '16:9' || data.aspectRatio === '1920-1080' ? 'widescreen' : 'smart_crop'),
+          caption_style: data.caption_style || data.captionPreset || 'submagic',
+          captionPreset: data.captionPreset || data.caption_style || 'submagic',
         },
         created_at: now,
         updated_at: now,

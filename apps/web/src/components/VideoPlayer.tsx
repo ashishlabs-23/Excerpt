@@ -462,7 +462,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
     if (captionPosition === 'top') return 15;
     if (captionPosition === 'middle') return 50;
-    if (framingMode === 'fit_headline') return 82;
+    if (framingMode === 'fit_headline' || framingMode === 'fit_letterbox') return 82;
     if (isLandscape) return 86;
     return 78;
   }, [captionYPercent, captionPosition, aspectRatio, framingMode, isLandscape]);
@@ -532,8 +532,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         ref={videoRef}
         src={currentSrc}
         onError={handleVideoError}
-        className={framingMode === 'fit_headline' ? "w-full h-full object-contain" : "w-full h-full object-cover"}
-        style={{ objectPosition: `${50 + cropOffset}% 50%` }}
+        className={(isLandscape || framingMode === 'fit_headline' || framingMode === 'fit_letterbox') ? "w-full h-full object-contain" : "w-full h-full object-cover"}
+        style={{ objectPosition: (isLandscape || framingMode === 'fit_headline' || framingMode === 'fit_letterbox') ? '50% 50%' : `${50 + cropOffset}% 50%` }}
         playsInline
         onClick={togglePlay}
         aria-label="Video preview player"

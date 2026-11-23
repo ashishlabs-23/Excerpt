@@ -1667,6 +1667,8 @@ async function handleCustomClipExport(
             params.captionStyle || 'submagic',
             relEnd - relStart,
             {
+              aspectRatio: params.aspectRatio,
+              framingMode: params.framingMode,
               fontSize: params.captionFontSize,
               position: params.captionPosition,
               yPercent: params.captionYPercent,

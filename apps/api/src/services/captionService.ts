@@ -14,7 +14,7 @@ export class CaptionService {
             position?: 'bottom' | 'middle' | 'top';
             yPercent?: number;
             color?: string;
-            aspectRatio?: '9:16' | '16:9';
+            aspectRatio?: '9:16' | '16:9' | '1:1' | '1920-1080' | '1080-1920' | string;
             framingMode?: string;
             headlineText?: string;
             speakerFaces?: Array<{ x: number; y: number; width?: number; height?: number; w?: number; h?: number }>;
