@@ -121,10 +121,10 @@ export class FirebaseDatabaseService {
   }
 
   private getQueueFilePath(): string {
-    if (process.env.ACTIVE_QUEUE_PATH && fs.existsSync(process.env.ACTIVE_QUEUE_PATH)) {
+    if (process.env.ACTIVE_QUEUE_PATH) {
       return process.env.ACTIVE_QUEUE_PATH;
     }
-    const candidates = [
+    const tempDirCandidates = [
       process.env.EXCERPT_TEMP_DIR,
       path.resolve(process.cwd(), 'temp'),
       path.resolve(process.cwd(), '../../temp'),
@@ -134,16 +134,23 @@ export class FirebaseDatabaseService {
     ].filter(Boolean) as string[];
 
     // Priority 1: An existing candidate directory that already contains active_queue.json
-    const existingQueueDir = candidates.find(c => fs.existsSync(path.join(c, 'active_queue.json')));
-    if (existingQueueDir) {
-      return path.join(existingQueueDir, 'active_queue.json');
-    }
-    const rootDir = candidates.find(c => fs.existsSync(path.join(c, '../package.json')) && fs.existsSync(c))
-      || candidates.find(c => fs.existsSync(c))
+    const existingQueueDir = tempDirCandidates.find(c => fs.existsSync(path.join(c, 'active_queue.json')));
+    const baseTempDir = existingQueueDir
+      || tempDirCandidates.find(c => fs.existsSync(path.join(c, '../package.json')) && fs.existsSync(c))
+      || tempDirCandidates.find(c => fs.existsSync(c))
       || path.resolve(process.cwd(), 'temp');
 
-    if (!fs.existsSync(rootDir)) fs.mkdirSync(rootDir, { recursive: true });
-    return path.join(rootDir, 'active_queue.json');
+    if (!fs.existsSync(baseTempDir)) {
+      try { fs.mkdirSync(baseTempDir, { recursive: true }); } catch {}
+    }
+
+    // In automated Jest test runs, isolate the queue file so test suites do not mutate or wipe the live queue
+    if (process.env.NODE_ENV === 'test' || process.env.JEST_WORKER_ID !== undefined) {
+      const workerId = process.env.JEST_WORKER_ID || '0';
+      return path.join(baseTempDir, `test_queue_${workerId}.json`);
+    }
+
+    return path.join(baseTempDir, 'active_queue.json');
   }
 
   readQueue(): { jobs: Record<string, any>; clips: Record<string, any>; render_jobs: any[] } {

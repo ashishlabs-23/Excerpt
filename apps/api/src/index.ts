@@ -83,6 +83,7 @@ function resolveWorkerScript(workerKey: string): { scriptPath: string; isTypeScr
     path.resolve(process.cwd(), 'src/workers', `${baseName}.ts`),
     path.resolve(process.cwd(), 'apps/api/src/workers', `${baseName}.ts`),
     path.resolve(__dirname, '../../src/workers', `${baseName}.ts`),
+    path.resolve(__dirname, '../../../src/workers', `${baseName}.ts`),
   ];
 
   const jsCandidates = [
@@ -127,32 +128,30 @@ function getWorkerLaunchTarget(workerKey: string): WorkerLaunchTarget {
     };
   }
 
-  const searchPaths = [
-    'C:/Excerpt_Cache/node_modules',
-    path.resolve(process.cwd(), 'node_modules'),
-    path.resolve(process.cwd(), '../../node_modules'),
-    path.resolve(__dirname, '../node_modules'),
-    path.resolve(__dirname, '../../../node_modules'),
+  // 1. Check tools/tsx.js wrapper in repository root
+  const toolsTsxCandidates = [
+    path.resolve(__dirname, '../../../tools/tsx.js'),
+    path.resolve(__dirname, '../../tools/tsx.js'),
+    path.resolve(process.cwd(), 'tools/tsx.js'),
+    path.resolve(process.cwd(), '../../tools/tsx.js'),
   ];
+  const foundToolsTsx = toolsTsxCandidates.find(p => fs.existsSync(p));
+  if (foundToolsTsx) {
+    return {
+      command: process.execPath,
+      args: [foundToolsTsx, scriptPath],
+      scriptPath,
+      isTypeScript: true,
+    };
+  }
 
-  try {
-    const tsxCli = require.resolve('tsx/cli', { paths: searchPaths });
-    if (fs.existsSync(tsxCli)) {
-      return {
-        command: process.execPath,
-        args: [tsxCli, scriptPath],
-        scriptPath,
-        isTypeScript: true,
-      };
-    }
-  } catch {}
-
+  // 2. Direct tsx CLI
   const candidateCli = [
     'C:/Excerpt_Cache/node_modules/tsx/dist/cli.mjs',
-    path.resolve(process.cwd(), 'node_modules/tsx/dist/cli.mjs'),
-    path.resolve(process.cwd(), '../../node_modules/tsx/dist/cli.mjs'),
     path.resolve(__dirname, '../node_modules/tsx/dist/cli.mjs'),
-    path.resolve(__dirname, '../../../node_modules/tsx/dist/cli.mjs'),
+    path.resolve(process.cwd(), 'node_modules/tsx/dist/cli.mjs'),
+    path.resolve(process.cwd(), 'apps/api/node_modules/tsx/dist/cli.mjs'),
+    path.resolve(process.cwd(), '../../node_modules/tsx/dist/cli.mjs'),
   ];
   const foundCli = candidateCli.find(c => fs.existsSync(c));
   if (foundCli) {
@@ -190,13 +189,20 @@ function spawnWorker(scriptOrWorkerKey: string, label: string): void {
     const target = getWorkerLaunchTarget(scriptOrWorkerKey);
     console.log(`[WorkerManager]: ▶ Starting [${label}] via ${target.isTypeScript ? 'TypeScript (tsx)' : 'Node.js'} -> ${target.scriptPath}`);
 
-    const cacheNodeModules = 'C:/Excerpt_Cache/node_modules';
+    const nodePathCandidates = [
+      'C:/Excerpt_Cache/node_modules',
+      path.resolve(__dirname, '../node_modules'),
+      path.resolve(__dirname, '../../node_modules'),
+      path.resolve(__dirname, '../../../node_modules'),
+      path.resolve(process.cwd(), 'node_modules'),
+      path.resolve(process.cwd(), 'apps/api/node_modules'),
+      path.resolve(process.cwd(), '../../node_modules'),
+      process.env.NODE_PATH || '',
+    ].filter(p => p && fs.existsSync(p));
+
     const env = {
       ...process.env,
-      NODE_PATH: [
-        fs.existsSync(cacheNodeModules) ? cacheNodeModules : '',
-        process.env.NODE_PATH || '',
-      ].filter(Boolean).join(path.delimiter),
+      NODE_PATH: Array.from(new Set(nodePathCandidates)).join(path.delimiter),
     };
 
     const child = spawn(target.command, target.args, {

@@ -21,7 +21,11 @@
     "test:qa": "npx tsx packages/clipping-core/src/__tests__/run-qa.ts",
     "clean": "node tools/tsc.js --build --clean",
     "worker": "npm run worker --workspace=apps/api",
-    "worker:dev": "npm run worker:dev --workspace=apps/api"
+    "worker:dev": "npm run worker:dev --workspace=apps/api",
+    "worker:render": "npm run worker:render --workspace=apps/api",
+    "worker:render:dev": "npm run worker:render:dev --workspace=apps/api",
+    "worker:voiceover": "npm run worker:voiceover --workspace=apps/api",
+    "worker:voiceover:dev": "npm run worker:voiceover:dev --workspace=apps/api"
   },
   "devDependencies": {
     "@types/jest": "^29.5.12",
