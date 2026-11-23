@@ -121,12 +121,23 @@ export class FirebaseDatabaseService {
   }
 
   private getQueueFilePath(): string {
+    if (process.env.ACTIVE_QUEUE_PATH && fs.existsSync(process.env.ACTIVE_QUEUE_PATH)) {
+      return process.env.ACTIVE_QUEUE_PATH;
+    }
     const candidates = [
+      process.env.EXCERPT_TEMP_DIR,
+      path.resolve(process.cwd(), 'temp'),
+      path.resolve(process.cwd(), '../../temp'),
       path.resolve(__dirname, '../../../temp'),
       path.resolve(__dirname, '../../../../temp'),
-      path.resolve(process.cwd(), '../../temp'),
-      path.resolve(process.cwd(), 'temp')
-    ];
+      path.resolve(__dirname, '../../../../../temp'),
+    ].filter(Boolean) as string[];
+
+    // Priority 1: An existing candidate directory that already contains active_queue.json
+    const existingQueueDir = candidates.find(c => fs.existsSync(path.join(c, 'active_queue.json')));
+    if (existingQueueDir) {
+      return path.join(existingQueueDir, 'active_queue.json');
+    }
     const rootDir = candidates.find(c => fs.existsSync(path.join(c, '../package.json')) && fs.existsSync(c))
       || candidates.find(c => fs.existsSync(c))
       || path.resolve(process.cwd(), 'temp');

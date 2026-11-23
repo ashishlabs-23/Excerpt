@@ -6,7 +6,10 @@
   "scripts": {
     "start": "node dist/index.js",
     "dev": "npx tsx watch src/index.ts",
-    "worker": "node dist/workers/videoWorker.js",
+    "worker": "node dist/src/workers/videoWorker.js",
+    "worker:dev": "npx tsx src/workers/videoWorker.ts",
+    "worker:render": "node dist/src/workers/renderWorker.js",
+    "worker:render:dev": "npx tsx src/workers/renderWorker.ts",
     "build": "node ../../tools/tsc.js",
     "typecheck": "node ../../tools/tsc.js --noEmit",
     "test": "node ../../tools/jest.js --config jest.config.js",

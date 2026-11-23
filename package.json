@@ -19,7 +19,9 @@
     "test:coverage": "node tools/jest.js --coverage",
     "test:e2e": "npx tsx tests/e2e/runner.ts",
     "test:qa": "npx tsx packages/clipping-core/src/__tests__/run-qa.ts",
-    "clean": "node tools/tsc.js --build --clean"
+    "clean": "node tools/tsc.js --build --clean",
+    "worker": "npm run worker --workspace=apps/api",
+    "worker:dev": "npm run worker:dev --workspace=apps/api"
   },
   "devDependencies": {
     "@types/jest": "^29.5.12",

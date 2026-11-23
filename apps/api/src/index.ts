@@ -66,7 +66,115 @@ interface WorkerState {
 
 export const workerRegistry: WorkerState[] = [];
 
-function spawnWorker(scriptPath: string, label: string): void {
+interface WorkerLaunchTarget {
+  command: string;
+  args: string[];
+  options?: { shell?: boolean };
+  scriptPath: string;
+  isTypeScript: boolean;
+}
+
+function resolveWorkerScript(workerKey: string): { scriptPath: string; isTypeScript: boolean } {
+  const baseName = path.basename(workerKey, path.extname(workerKey));
+  const isTsDev = __filename.endsWith('.ts') || !!process.env.TSX || process.env.NODE_ENV === 'development';
+
+  const tsCandidates = [
+    path.resolve(__dirname, 'workers', `${baseName}.ts`),
+    path.resolve(process.cwd(), 'src/workers', `${baseName}.ts`),
+    path.resolve(process.cwd(), 'apps/api/src/workers', `${baseName}.ts`),
+    path.resolve(__dirname, '../../src/workers', `${baseName}.ts`),
+  ];
+
+  const jsCandidates = [
+    path.resolve(__dirname, 'workers', `${baseName}.js`),
+    path.resolve(__dirname, 'src/workers', `${baseName}.js`),
+    path.resolve(process.cwd(), 'dist/src/workers', `${baseName}.js`),
+    path.resolve(process.cwd(), 'dist/workers', `${baseName}.js`),
+    path.resolve(process.cwd(), 'apps/api/dist/src/workers', `${baseName}.js`),
+    path.resolve(process.cwd(), 'apps/api/dist/workers', `${baseName}.js`),
+  ];
+
+  if (isTsDev) {
+    const foundTs = tsCandidates.find(p => fs.existsSync(p));
+    if (foundTs) return { scriptPath: foundTs, isTypeScript: true };
+  }
+
+  const foundJs = jsCandidates.find(p => fs.existsSync(p));
+  if (foundJs) return { scriptPath: foundJs, isTypeScript: false };
+
+  const fallbackTs = tsCandidates.find(p => fs.existsSync(p));
+  if (fallbackTs) return { scriptPath: fallbackTs, isTypeScript: true };
+
+  if (fs.existsSync(workerKey)) {
+    return { scriptPath: workerKey, isTypeScript: workerKey.endsWith('.ts') };
+  }
+
+  return {
+    scriptPath: isTsDev ? tsCandidates[0] : jsCandidates[0],
+    isTypeScript: isTsDev,
+  };
+}
+
+function getWorkerLaunchTarget(workerKey: string): WorkerLaunchTarget {
+  const { scriptPath, isTypeScript } = resolveWorkerScript(workerKey);
+
+  if (!isTypeScript) {
+    return {
+      command: process.execPath,
+      args: [scriptPath],
+      scriptPath,
+      isTypeScript: false,
+    };
+  }
+
+  const searchPaths = [
+    'C:/Excerpt_Cache/node_modules',
+    path.resolve(process.cwd(), 'node_modules'),
+    path.resolve(process.cwd(), '../../node_modules'),
+    path.resolve(__dirname, '../node_modules'),
+    path.resolve(__dirname, '../../../node_modules'),
+  ];
+
+  try {
+    const tsxCli = require.resolve('tsx/cli', { paths: searchPaths });
+    if (fs.existsSync(tsxCli)) {
+      return {
+        command: process.execPath,
+        args: [tsxCli, scriptPath],
+        scriptPath,
+        isTypeScript: true,
+      };
+    }
+  } catch {}
+
+  const candidateCli = [
+    'C:/Excerpt_Cache/node_modules/tsx/dist/cli.mjs',
+    path.resolve(process.cwd(), 'node_modules/tsx/dist/cli.mjs'),
+    path.resolve(process.cwd(), '../../node_modules/tsx/dist/cli.mjs'),
+    path.resolve(__dirname, '../node_modules/tsx/dist/cli.mjs'),
+    path.resolve(__dirname, '../../../node_modules/tsx/dist/cli.mjs'),
+  ];
+  const foundCli = candidateCli.find(c => fs.existsSync(c));
+  if (foundCli) {
+    return {
+      command: process.execPath,
+      args: [foundCli, scriptPath],
+      scriptPath,
+      isTypeScript: true,
+    };
+  }
+
+  const isWin = process.platform === 'win32';
+  return {
+    command: isWin ? 'npx.cmd' : 'npx',
+    args: ['tsx', scriptPath],
+    options: isWin ? { shell: true } : undefined,
+    scriptPath,
+    isTypeScript: true,
+  };
+}
+
+function spawnWorker(scriptOrWorkerKey: string, label: string): void {
   const crashTimestamps: number[] = [];
 
   // Register in the worker registry so /health/workers can expose status
@@ -79,17 +187,28 @@ function spawnWorker(scriptPath: string, label: string): void {
   const launch = () => {
     if (state.stopped) return;
 
-    console.log(`[WorkerManager]: ▶ Starting [${label}]`);
+    const target = getWorkerLaunchTarget(scriptOrWorkerKey);
+    console.log(`[WorkerManager]: ▶ Starting [${label}] via ${target.isTypeScript ? 'TypeScript (tsx)' : 'Node.js'} -> ${target.scriptPath}`);
 
-    const child = spawn(process.execPath, [scriptPath], {
-      env: process.env,
+    const cacheNodeModules = 'C:/Excerpt_Cache/node_modules';
+    const env = {
+      ...process.env,
+      NODE_PATH: [
+        fs.existsSync(cacheNodeModules) ? cacheNodeModules : '',
+        process.env.NODE_PATH || '',
+      ].filter(Boolean).join(path.delimiter),
+    };
+
+    const child = spawn(target.command, target.args, {
+      env,
       stdio: 'inherit',
+      ...(target.options || {}),
     });
 
-    state.child    = child;
-    state.pid      = child.pid ?? null;
+    state.child     = child;
+    state.pid       = child.pid ?? null;
     state.startedAt = Date.now();
-    state.running  = true;
+    state.running   = true;
 
     child.on('exit', (code, signal) => {
       state.running = false;
@@ -356,10 +475,9 @@ async function bootstrap() {
       : true;
 
     if (shouldSpawnWorkers) {
-      const distDir = path.resolve(process.cwd(), 'dist');
-      spawnWorker(path.join(distDir, 'workers', 'videoWorker.js'),     'VideoWorker');
-      spawnWorker(path.join(distDir, 'workers', 'renderWorker.js'),    'RenderWorker');
-      spawnWorker(path.join(distDir, 'workers', 'voiceoverWorker.js'), 'VoiceoverWorker');
+      spawnWorker('videoWorker',     'VideoWorker');
+      spawnWorker('renderWorker',    'RenderWorker');
+      spawnWorker('voiceoverWorker', 'VoiceoverWorker');
     } else {
       console.log('[WorkerManager]: Internal worker spawn disabled (running in API-only mode).');
     }
