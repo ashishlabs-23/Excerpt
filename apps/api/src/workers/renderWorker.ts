@@ -260,6 +260,7 @@ export async function processRenderJob(renderJob: any) {
                 aspectRatio: (payload.aspectRatio as '9:16' | '16:9') || '9:16',
                 framingMode: effectiveFraming,
                 headlineText: (effectiveFraming === 'fit_headline' || effectiveFraming === 'fit_letterbox' || effectiveFraming === 'fit_card') ? headline : undefined,
+                speakerFaces: payload.faceData,
               }
             );
             hasCaptions = true;

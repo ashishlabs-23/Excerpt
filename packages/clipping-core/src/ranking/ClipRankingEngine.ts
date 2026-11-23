@@ -1,5 +1,6 @@
 import { AuditableEvaluation } from '../evaluation/types';
 import { RankingProfile, RankingPlan, RenderJob } from './types';
+import { RetentionPredictor } from './RetentionPredictor';
 
 interface ScoredCandidate {
   evaluation: AuditableEvaluation;
@@ -55,13 +56,28 @@ export class ClipRankingEngine {
       // Else use the original boundaries.
       const startMs = sc.evaluation.judgeDecision.recommendedBoundaryChanges?.newStartMs ?? c.startMs;
       const endMs = sc.evaluation.judgeDecision.recommendedBoundaryChanges?.newEndMs ?? c.endMs;
+      const durationSec = Math.max(1, (endMs - startMs) / 1000);
+
+      // Algorithmic retention prediction
+      const candidateWords = (c as any).words || [];
+      const retention = RetentionPredictor.predictRetention({
+        durationSec,
+        words: candidateWords.map((w: any) => ({
+          word: w.word || '',
+          start: (w.start || 0) / 1000,
+          end: (w.end || 0) / 1000,
+        })),
+        initialHookScore: c.hook ?? 0.75,
+      });
 
       return {
         candidateId: c.candidateId,
         startMs,
         endMs,
         durationMs: endMs - startMs,
-        rankingScore: sc.compositeScore
+        rankingScore: sc.compositeScore,
+        viralityIndex: retention.viralityIndex,
+        hookDropoff3sPct: retention.hookDropoff3sPct,
       };
     });
 

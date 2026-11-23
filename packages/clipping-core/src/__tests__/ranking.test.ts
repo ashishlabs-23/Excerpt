@@ -124,4 +124,19 @@ describe('ClipRankingEngine (Pure Core Component)', () => {
     const plan = ClipRankingEngine.rank([cLowHook, cHook], VIRAL_RETENTION_PROFILE, 2);
     expect(plan.renderJobs[0].candidateId).toBe('high-hook');
   });
+
+  it('6. renderJobs include predicted viralityIndex and hookDropoff3sPct', () => {
+    const candidate = mockBaseEvaluation('c-viral', 0, { hook: 0.9 }, 0.9, true);
+    (candidate.candidate as any).words = [
+      { word: 'Stop', start: 0, end: 500 },
+      { word: 'scrolling', start: 500, end: 1000 },
+      { word: 'right', start: 1000, end: 1400 },
+      { word: 'now', start: 1400, end: 1800 },
+    ];
+
+    const plan = ClipRankingEngine.rank([candidate], STANDARD_PROFILE, 1);
+    expect(plan.renderJobs[0].viralityIndex).toBeDefined();
+    expect(plan.renderJobs[0].viralityIndex).toBeGreaterThan(0);
+    expect(plan.renderJobs[0].hookDropoff3sPct).toBeDefined();
+  });
 });

@@ -224,7 +224,10 @@ export class ZombieSweeperService {
         const filePath = path.join(tempDirBase, file);
         try {
           const stats = fs.statSync(filePath);
-          if (now - stats.mtimeMs > FILE_STALE_THRESHOLD_MS) {
+          const ext = path.extname(file).toLowerCase();
+          const isIntermediateMedia = ext === '.ass' || ext === '.wav' || ext === '.part' || file.includes('-part-');
+          const effectiveThreshold = isIntermediateMedia ? 30 * 60 * 1000 : FILE_STALE_THRESHOLD_MS;
+          if (now - stats.mtimeMs > effectiveThreshold) {
             if (stats.isDirectory()) {
               fs.rmSync(filePath, { recursive: true, force: true });
             } else {

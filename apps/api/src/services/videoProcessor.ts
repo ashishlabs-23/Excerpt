@@ -221,6 +221,8 @@ export interface SinglePassRenderOptions {
   framingMode?: string;
   enablePatternInterrupts?: boolean;
   punchInIntervals?: { startSec: number; endSec: number; scale?: number }[];
+  isChunk?: boolean;
+  enableParallelChunking?: boolean;
 }
 
 
@@ -1021,6 +1023,10 @@ export class VideoProcessor {
       generationMode,
     } = options;
 
+    if (options.enableParallelChunking && duration > 60 && !options.isChunk) {
+      return this.renderParallelChunkedClip(options);
+    }
+
     return StageExecutor.run({ inputPath, outputPath, start, duration, subtitlePath }, {
       stage: 'video_clipping',
       component: 'VideoProcessor',
@@ -1231,6 +1237,106 @@ export class VideoProcessor {
         fs.statSync(outPath).size > 0 &&
         (!options.cleanOutputPath || (fs.existsSync(options.cleanOutputPath) && fs.statSync(options.cleanOutputPath).size > 0)),
     });
+  }
+
+  /**
+   * Fast concatenation of video chunks using FFmpeg concat demuxer (-c copy).
+   */
+  async concatVideoChunks(chunkPaths: string[], outputPath: string): Promise<string> {
+    const bin = getBinaryPath('ffmpeg');
+    const tempDir = path.dirname(outputPath);
+    const listFile = path.join(tempDir, `concat-${Date.now()}-${Math.random().toString(36).substring(7)}.txt`);
+    const fileContent = chunkPaths.map(p => `file '${p.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n');
+    fs.writeFileSync(listFile, fileContent, 'utf8');
+
+    try {
+      const runner = new ProductionProcessRunner();
+      const managed = runner.spawn(bin, [
+        '-f', 'concat',
+        '-safe', '0',
+        '-i', listFile,
+        '-c', 'copy',
+        '-y',
+        outputPath
+      ]);
+      const output = await managed.collectOutput();
+      if (output.exitCode !== 0) {
+        throw new Error(`ffmpeg concat failed: ${output.stderr}`);
+      }
+      return outputPath;
+    } finally {
+      try {
+        if (fs.existsSync(listFile)) fs.unlinkSync(listFile);
+      } catch {}
+    }
+  }
+
+  /**
+   * Parallel chunked rendering for long clips (> 60s).
+   * Splits clip duration into N chunks, renders simultaneously, and merges with concat demuxer.
+   */
+  async renderParallelChunkedClip(
+    options: SinglePassRenderOptions,
+    chunkCount: number = 2
+  ): Promise<string> {
+    const { inputPath, outputPath, start, duration } = options;
+    if (duration <= 60 || chunkCount <= 1) {
+      return this.renderSinglePassClip({ ...options, enableParallelChunking: false });
+    }
+
+    const chunkDuration = duration / chunkCount;
+    const tempDir = path.dirname(outputPath);
+    const baseName = path.basename(outputPath, path.extname(outputPath));
+    const chunkPaths: string[] = [];
+    const cleanChunkPaths: string[] = [];
+
+    console.log(`[VideoProcessor]: ⚡ Initiating parallel chunked render (${chunkCount} chunks) for ${duration}s clip -> ${outputPath}`);
+
+    const chunkPromises = Array.from({ length: chunkCount }).map(async (_, i) => {
+      const chunkStart = start + i * chunkDuration;
+      const isLast = i === chunkCount - 1;
+      const thisChunkDuration = isLast ? duration - (i * chunkDuration) : chunkDuration;
+      const chunkOut = path.join(tempDir, `${baseName}-part-${i}.mp4`);
+      const cleanChunkOut = options.cleanOutputPath
+        ? path.join(tempDir, `${baseName}-clean-part-${i}.mp4`)
+        : undefined;
+
+      chunkPaths[i] = chunkOut;
+      if (cleanChunkOut) cleanChunkPaths[i] = cleanChunkOut;
+
+      await this.renderSinglePassClip({
+        ...options,
+        start: chunkStart,
+        duration: thisChunkDuration,
+        outputPath: chunkOut,
+        cleanOutputPath: cleanChunkOut,
+        isChunk: true,
+        enableParallelChunking: false,
+      });
+
+      return { chunkOut, cleanChunkOut };
+    });
+
+    await Promise.all(chunkPromises);
+
+    // Concat captioned chunks
+    await this.concatVideoChunks(chunkPaths, outputPath);
+
+    // Concat clean chunks if dual output
+    if (options.cleanOutputPath && cleanChunkPaths.length === chunkPaths.length) {
+      await this.concatVideoChunks(cleanChunkPaths, options.cleanOutputPath);
+    }
+
+    // Clean up temporary chunk files
+    for (const cp of chunkPaths) {
+      try { if (fs.existsSync(cp)) fs.unlinkSync(cp); } catch {}
+    }
+    for (const ccp of cleanChunkPaths) {
+      try { if (fs.existsSync(ccp)) fs.unlinkSync(ccp); } catch {}
+    }
+
+    console.log(`[VideoProcessor]: ✅ Parallel chunked render assembled successfully into ${outputPath}`);
+    return outputPath;
   }
 
   /**

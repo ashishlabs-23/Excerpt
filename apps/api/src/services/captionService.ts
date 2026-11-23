@@ -17,6 +17,7 @@ export class CaptionService {
             aspectRatio?: '9:16' | '16:9';
             framingMode?: string;
             headlineText?: string;
+            speakerFaces?: Array<{ x: number; y: number; width?: number; height?: number; w?: number; h?: number }>;
         }
     ) {
         this.kineticGenerator.generateASS(words, outputPath, preset, clipDurationSec, options);

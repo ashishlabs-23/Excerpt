@@ -24,6 +24,7 @@ import { buildPlayUrl, createPlayToken, verifyPlayToken } from '../lib/playToken
 import { concurrentJobCap } from '../middleware/concurrentJobCap';
 import { validateVideoUrlMiddleware } from '../middleware/validateVideoUrl';
 import { verifyUploadedMedia } from '../validation/fileValidation';
+import { SocialMetadataGenerator } from '../services/intelligence/SocialMetadataGenerator';
 
 const router: Router = Router();
 const purgeEnabled =
@@ -1279,6 +1280,39 @@ router.get('/clip/:clipId', requireUserJWT, async (req: Request, res: Response) 
   } catch (error: any) {
     console.error(`[VideoRoute]: Failed to fetch clip ${clipId}:`, error);
     return res.status(500).json({ error: 'Failed to fetch clip' });
+  }
+});
+
+/**
+ * @route   GET /api/video/clips/:clipId/social-metadata
+ * @desc    Generate optimized social media metadata (TikTok, YouTube Shorts, Reels)
+ */
+router.get('/clips/:clipId/social-metadata', requireUserJWT, async (req: Request, res: Response) => {
+  const clipId = String(req.params.clipId);
+  try {
+    const clip = await fetchClipAnywhere(clipId);
+    if (!clip) {
+      return res.status(404).json({ error: 'Clip not found' });
+    }
+
+    if (!denyUnlessOwner(getClipOwnerId(clip), req.user.id, res, 'clip')) {
+      return;
+    }
+
+    const title = clip.title || clip.metadata?.title || 'Must-Watch Moment';
+    const hookText = clip.metadata?.hookText || clip.hookText || title;
+    const category = clip.metadata?.category || clip.category || 'default';
+    const bundle = SocialMetadataGenerator.generateBundle({
+      title,
+      hookText,
+      category,
+      viralityScore: clip.metadata?.viralityScore ?? clip.virality_score,
+    });
+
+    return res.json(bundle);
+  } catch (error: any) {
+    console.error(`[VideoRoute]: Failed to generate social metadata for ${clipId}:`, error);
+    return res.status(500).json({ error: 'Failed to generate social metadata' });
   }
 });
 
