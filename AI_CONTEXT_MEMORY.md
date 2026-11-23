@@ -203,11 +203,13 @@ The following documents are now part of the project's strict verification proces
   1. **AutoFlip Cinematic Kinematic Reframing Engine** (`AutoFlipKinematicEngine.ts`, `KinematicCropService.ts`): Implements Google AutoFlip (CVPR 2020) principles — shot boundary detection, TalkNet MAR lip-motion weighting (`mar * 3.5 > face_area * 0.5`), cubic spline smoothing, and piecewise linear FFmpeg expressions (`crop=w:h:x:y`).
   2. **Conversational Multi-Speaker Ping-Pong Director** (`ConversationalPingPongDirector.ts`): Diarization-driven editor with monologue punch-ins (>2.0s dwell) and split-screen dynamic stacks on cross-talk (<1.5s switch) with boundary clamping.
   3. **PeakCut Multimodal Audio Saliency & Teaser Re-Sequencer** (`PeakCutTeaserEngine.ts`, `TeaserPostProcessor.ts`): ITU-R BS.1770-4 / EBU R128 loudness spike clustering, prosodic speech acceleration, and cold-open teaser splicing.
+  4. **Opus-Grade Kinetic Karaoke Typography & Face Collision Avoidance** (`KineticCaptionGenerator.ts`, `FaceCollisionAvoidance.ts`): Word-by-word active karaoke pop with dimmed secondary tokens, power-word sentiment styling, and dynamic margin elevation preventing face occlusion.
+  5. **Audience Retention Predictor & Social Metadata Bundler** (`RetentionPredictor.ts`, `SocialMetadataGenerator.ts`): Empirical second-by-second drop-off curve simulator and TikTok/Shorts/Reels viral packaging generator.
 * **Deterministic Test Verification**:
   - `npm run test:qa`: **9/9 Invariants PASS**
-  - `node tools/jest.js --config packages/clipping-core/jest.config.js`: **16 Suites, 137 Tests PASS (100%)**
+  - `node tools/jest.js --config packages/clipping-core/jest.config.js`: **17 Suites, 140 Tests PASS (100%)**
   - `node tools/jest.js --config apps/web/jest.config.js`: **3 Suites, 13 Tests PASS (100%)**
-  - `node tools/jest.js` (Targeted API Suites): **4 Suites, 22 Tests PASS (100%)**
+  - `node tools/jest.js` (Targeted API Suites): **6 Suites, 26 Tests PASS (100%)**
   - `npm run test:e2e`: **125/125 Tier 1 E2E Feature Tests PASS (100%)**
   - `npm run typecheck`: **Exit 0 across all workspaces**
 
