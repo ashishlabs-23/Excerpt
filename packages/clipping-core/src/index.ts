@@ -36,6 +36,7 @@ export * from './engines/candidate-generation/CandidateClusterer';
 export * from './ranking/types';
 export * from './ranking/profiles';
 export * from './ranking/ClipRankingEngine';
+export * from './ranking/RetentionPredictor';
 export * from './director/types';
 export * from './director/SmartReframeEngine';
 export * from './director/AutoFlipKinematicEngine';

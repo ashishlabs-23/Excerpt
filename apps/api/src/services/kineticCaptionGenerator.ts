@@ -1,7 +1,8 @@
 import fs from 'fs';
 import path from 'path';
+import { FaceCollisionAvoidance } from './media/FaceCollisionAvoidance';
 
-export type CaptionPreset = 'hormozi' | 'mrbeast' | 'neon' | 'minimalist' | 'submagic' | 'tiktok' | 'minimal';
+export type CaptionPreset = 'hormozi' | 'mrbeast' | 'neon' | 'minimalist' | 'submagic' | 'tiktok' | 'minimal' | 'dev_syntax' | 'aesthetic_serif';
 
 export class KineticCaptionGenerator {
     private emojiMap: Record<string, string> = {
@@ -83,6 +84,7 @@ export class KineticCaptionGenerator {
             aspectRatio?: '9:16' | '16:9';
             framingMode?: string;
             headlineText?: string;
+            speakerFaces?: Array<{ x: number; y: number; width?: number; height?: number; w?: number; h?: number }>;
         }
     ) {
         const normalizedPreset = (preset || 'submagic').toLowerCase();
@@ -118,6 +120,17 @@ export class KineticCaptionGenerator {
             outlineThickness = 4;
             shadowThickness = 1;
             fontSize = 48;
+        } else if (normalizedPreset === 'dev_syntax') {
+            highlightColor = '&H00D4AA38&'; // Syntax Sky Blue (#38aad4)
+            outlineThickness = 3;
+            shadowThickness = 1;
+            fontSize = 46;
+        } else if (normalizedPreset === 'aesthetic_serif') {
+            highlightColor = '&H00C5E8F8&'; // Warm Champagne (#f8e8c5)
+            outlineThickness = 2;
+            shadowThickness = 1;
+            fontSize = 48;
+            isItalic = -1;
         } else if (normalizedPreset === 'minimalist' || normalizedPreset === 'minimal') {
             highlightColor = '&H00FFFFFF&';
             outlineThickness = 2;
@@ -149,7 +162,25 @@ export class KineticCaptionGenerator {
         // Apply custom vertical alignment & margin
         let alignment = 2; // Bottom Center
         let marginV = isLandscape ? 90 : (isFitHeadline ? 240 : 380);
-        if (options?.yPercent !== undefined && typeof options.yPercent === 'number' && !isNaN(options.yPercent)) {
+
+        // Face collision avoidance: dynamically adjust marginV if face boxes are present and no manual override
+        if (options?.yPercent === undefined && options?.speakerFaces && options.speakerFaces.length > 0) {
+            const normalizedFaces = options.speakerFaces.map(f => ({
+                x: f.x,
+                y: f.y,
+                width: f.width ?? f.w ?? 100,
+                height: f.height ?? f.h ?? 100,
+            }));
+            const placement = FaceCollisionAvoidance.resolvePlacement(normalizedFaces, {
+                canvasWidth: resX,
+                canvasHeight: resY,
+            });
+            if (placement.hasConflict) {
+                const yClamped = placement.yPercent;
+                marginV = Math.round(resY * (1 - yClamped / 100));
+                alignment = 2;
+            }
+        } else if (options?.yPercent !== undefined && typeof options.yPercent === 'number' && !isNaN(options.yPercent)) {
             const yClamped = Math.max(10, Math.min(90, options.yPercent));
             // yPercent is distance from top (0% at top, 100% at bottom).
             // MarginV with alignment 2 is distance from the bottom edge.

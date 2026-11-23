@@ -1,9 +1,9 @@
 {
-  "executedAt": "2026-11-22T17:14:50.373Z",
+  "executedAt": "2026-11-23T11:06:13.221Z",
   "total": 125,
   "passed": 125,
   "failed": 0,
-  "totalDurationMs": 67,
+  "totalDurationMs": 3676,
   "results": [
     {
       "id": "T1-F01-01",
@@ -11,7 +11,7 @@
       "featureId": 1,
       "scenario": "1080p Vertical Broadcast Export",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 5,
       "logs": [],
       "metrics": {}
@@ -22,7 +22,7 @@
       "featureId": 1,
       "scenario": "1080p Landscape Broadcast Export",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 4,
       "logs": [],
       "metrics": {}
@@ -55,7 +55,7 @@
       "featureId": 1,
       "scenario": "Container Compliance & FastStart",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 6,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -66,7 +66,7 @@
       "featureId": 2,
       "scenario": "Full Happy Path Transition Sequence",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -77,7 +77,7 @@
       "featureId": 2,
       "scenario": "Worker-Internal Transient Retry",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -88,7 +88,7 @@
       "featureId": 2,
       "scenario": "Atomic RPC Job Claiming",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -99,7 +99,7 @@
       "featureId": 2,
       "scenario": "Liveness Heartbeat Refresh",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -110,7 +110,7 @@
       "featureId": 2,
       "scenario": "Job Cancellation State",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -121,7 +121,7 @@
       "featureId": 3,
       "scenario": "Idempotent Render Key Generation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 4,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -132,7 +132,7 @@
       "featureId": 3,
       "scenario": "Identical Plan Hash Invariance",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -143,7 +143,7 @@
       "featureId": 3,
       "scenario": "Plan Hash Exclusion of planHash",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 3,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -154,7 +154,7 @@
       "featureId": 3,
       "scenario": "Multi-Clip Unique Indexing",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 6,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -165,7 +165,7 @@
       "featureId": 3,
       "scenario": "Idempotent Redis/Queue Deduplication",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -176,7 +176,7 @@
       "featureId": 4,
       "scenario": "Sufficient Headroom Admission",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -198,7 +198,7 @@
       "featureId": 4,
       "scenario": "Reservation Settlement",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -209,7 +209,7 @@
       "featureId": 4,
       "scenario": "Reservation Release on Render Failure",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -231,7 +231,7 @@
       "featureId": 5,
       "scenario": "Clean Reconciled Manifest Audit",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -242,7 +242,7 @@
       "featureId": 5,
       "scenario": "Orphan Object Detection",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -253,7 +253,7 @@
       "featureId": 5,
       "scenario": "Ghost Artifact Detection",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -264,7 +264,7 @@
       "featureId": 5,
       "scenario": "Size Drift Detection",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 4,
       "logs": [],
       "metrics": {}
@@ -275,7 +275,7 @@
       "featureId": 5,
       "scenario": "Expired Media Eviction Evaluation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -286,7 +286,7 @@
       "featureId": 6,
       "scenario": "100% Complete Delivery Success",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 5,
       "assertionCount": 7,
       "logs": [],
       "metrics": {}
@@ -297,7 +297,7 @@
       "featureId": 6,
       "scenario": "Valid Partial Delivery Success",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 4,
       "logs": [],
       "metrics": {}
@@ -308,7 +308,7 @@
       "featureId": 6,
       "scenario": "Delivery Below Minimum Floor",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -319,7 +319,7 @@
       "featureId": 6,
       "scenario": "Delivery Report Metric Funnel Integrity",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -330,7 +330,7 @@
       "featureId": 6,
       "scenario": "Cleanup of Scratch Disk on Delivery",
       "passed": true,
-      "durationMs": 58,
+      "durationMs": 3167,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -341,7 +341,7 @@
       "featureId": 7,
       "scenario": "Healthy Video Playback Verification",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 7,
       "assertionCount": 10,
       "logs": [],
       "metrics": {}
@@ -352,7 +352,7 @@
       "featureId": 7,
       "scenario": "HTTP 206 Byte Range Validation",
       "passed": true,
-      "durationMs": 2,
+      "durationMs": 22,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -363,7 +363,7 @@
       "featureId": 7,
       "scenario": "MIME Type Inspection",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -374,7 +374,7 @@
       "featureId": 7,
       "scenario": "Binary MP4 Header Atom Validation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -385,7 +385,7 @@
       "featureId": 7,
       "scenario": "Signed URL Expiration Check",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -396,7 +396,7 @@
       "featureId": 8,
       "scenario": "Request Vertical Export (1080-1920)",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 4,
       "logs": [],
       "metrics": {}
@@ -407,7 +407,7 @@
       "featureId": 8,
       "scenario": "Request Landscape Export (1920-1080)",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 4,
       "logs": [],
       "metrics": {}
@@ -418,7 +418,7 @@
       "featureId": 8,
       "scenario": "UI Aspect Ratio State Selector",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -429,7 +429,7 @@
       "featureId": 8,
       "scenario": "Preset Catalog Aspect Standardization",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -440,7 +440,7 @@
       "featureId": 8,
       "scenario": "Webhook Aspect Propagation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 3,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -451,7 +451,7 @@
       "featureId": 9,
       "scenario": "Initial Project Creation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 4,
       "logs": [],
       "metrics": {}
@@ -462,7 +462,7 @@
       "featureId": 9,
       "scenario": "Non-Destructive In/Out Trimming",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 6,
       "logs": [],
       "metrics": {}
@@ -473,7 +473,7 @@
       "featureId": 9,
       "scenario": "Caption Preset Style Mutation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -484,7 +484,7 @@
       "featureId": 9,
       "scenario": "Packaging Metadata Update",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -495,7 +495,7 @@
       "featureId": 9,
       "scenario": "Editorial State Workflow Progression",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -506,7 +506,7 @@
       "featureId": 10,
       "scenario": "Zero I/O Boundary Calculation",
       "passed": true,
-      "durationMs": 2,
+      "durationMs": 91,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -517,7 +517,7 @@
       "featureId": 10,
       "scenario": "Pure Artifact Validation Contract",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 3,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -528,7 +528,7 @@
       "featureId": 10,
       "scenario": "Mathematical Idempotence",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 15,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -539,7 +539,7 @@
       "featureId": 10,
       "scenario": "Isolation from Environment Variables",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 102,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -550,7 +550,7 @@
       "featureId": 10,
       "scenario": "Floating Point Normalization",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -561,7 +561,7 @@
       "featureId": 11,
       "scenario": "Controller to Service Request Flow",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 4,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -572,7 +572,7 @@
       "featureId": 11,
       "scenario": "Service to Repository Query Flow",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 2,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -583,7 +583,7 @@
       "featureId": 11,
       "scenario": "Worker Asynchronous Job Ingestion",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 4,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -594,7 +594,7 @@
       "featureId": 11,
       "scenario": "Controller Input Validation Gate",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -605,7 +605,7 @@
       "featureId": 11,
       "scenario": "Layered Circuit Breaker Activation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 25,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -616,7 +616,7 @@
       "featureId": 12,
       "scenario": "Legitimate Python Analysis Execution",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -638,7 +638,7 @@
       "featureId": 12,
       "scenario": "Allowed Directory Boundary Enforcement",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -660,7 +660,7 @@
       "featureId": 12,
       "scenario": "Buffer Ceiling Management",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -671,7 +671,7 @@
       "featureId": 13,
       "scenario": "Clear Silence Boundary Snapping",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -682,7 +682,7 @@
       "featureId": 13,
       "scenario": "Pre-Roll Acoustic Attack Protection",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -693,7 +693,7 @@
       "featureId": 13,
       "scenario": "Zero Mid-Word Slicing",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 5,
       "logs": [],
       "metrics": {}
@@ -704,7 +704,7 @@
       "featureId": 13,
       "scenario": "Feasible Interval Bounds Satisfaction",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 4,
       "logs": [],
       "metrics": {}
@@ -715,7 +715,7 @@
       "featureId": 13,
       "scenario": "Grammatical Punctuation Snapping",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -726,7 +726,7 @@
       "featureId": 14,
       "scenario": "Single Centered Subject Tracking",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 30,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -737,7 +737,7 @@
       "featureId": 14,
       "scenario": "Kinematic Velocity Clamping",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -748,7 +748,7 @@
       "featureId": 14,
       "scenario": "Hard Shot Cut Boundary Preservation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -759,7 +759,7 @@
       "featureId": 14,
       "scenario": "0.8s Face-Loss Hold Behavior",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -770,7 +770,7 @@
       "featureId": 14,
       "scenario": "Prolonged Face Loss Neutral Framing",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -781,7 +781,7 @@
       "featureId": 15,
       "scenario": "Standard Eye-Line Positioning",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -836,7 +836,7 @@
       "featureId": 16,
       "scenario": "Deadband HOLD Mode Activation",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 2,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -847,7 +847,7 @@
       "featureId": 16,
       "scenario": "Steady TRACK Mode Activation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 23,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -858,7 +858,7 @@
       "featureId": 16,
       "scenario": "Camera PAN Mode Activation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 8,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -891,7 +891,7 @@
       "featureId": 17,
       "scenario": "Monologue Speaker Punch-In",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 2,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -902,7 +902,7 @@
       "featureId": 17,
       "scenario": "Sustained Co-Presence Split-Screen Stack",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 5,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -935,7 +935,7 @@
       "featureId": 17,
       "scenario": "Background Bystander Exclusion",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -946,7 +946,7 @@
       "featureId": 18,
       "scenario": "Active Talker Disambiguation",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -979,7 +979,7 @@
       "featureId": 18,
       "scenario": "Simultaneous Speech Lip Saliency",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -990,7 +990,7 @@
       "featureId": 18,
       "scenario": "MAR Temporal Smoothing",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -1001,7 +1001,7 @@
       "featureId": 19,
       "scenario": "Sudden Volume Spike Detection",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 4,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -1045,7 +1045,7 @@
       "featureId": 19,
       "scenario": "Multiple Peak Clustering",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 3,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -1056,7 +1056,7 @@
       "featureId": 20,
       "scenario": "Speech Tempo Burst Detection",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -1078,7 +1078,7 @@
       "featureId": 20,
       "scenario": "Monotone Speech Baseline",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -1111,7 +1111,7 @@
       "featureId": 21,
       "scenario": "Cold-Open Teaser Splicing",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 5,
       "assertionCount": 3,
       "logs": [],
       "metrics": {}
@@ -1155,7 +1155,7 @@
       "featureId": 21,
       "scenario": "Subtitle Resynchronization for Teaser",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -1221,7 +1221,7 @@
       "featureId": 23,
       "scenario": "Zero Head Cutoff Verification",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 5,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -1243,7 +1243,7 @@
       "featureId": 23,
       "scenario": "Zero Subtitle Collision Verification",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 14,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -1265,7 +1265,7 @@
       "featureId": 23,
       "scenario": "Gate Violation Artifact Rejection",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -1320,7 +1320,7 @@
       "featureId": 24,
       "scenario": "Subprocess Shell Metacharacter Rejection",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 7,
       "assertionCount": 1,
       "logs": [],
       "metrics": {}
@@ -1331,7 +1331,7 @@
       "featureId": 25,
       "scenario": "Tech Podcast Golden Regression",
       "passed": true,
-      "durationMs": 1,
+      "durationMs": 30,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -1342,7 +1342,7 @@
       "featureId": 25,
       "scenario": "Zero Mid-Word Cuts Across Golden Set",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 8,
       "logs": [],
       "metrics": {}
@@ -1364,7 +1364,7 @@
       "featureId": 25,
       "scenario": "Subtitle Reading Speed Benchmark",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}
@@ -1375,7 +1375,7 @@
       "featureId": 25,
       "scenario": "Editorial Consensus Scoring",
       "passed": true,
-      "durationMs": 0,
+      "durationMs": 1,
       "assertionCount": 2,
       "logs": [],
       "metrics": {}

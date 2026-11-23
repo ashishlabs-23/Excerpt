@@ -617,6 +617,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       {/* ── Social Preview Overlays ── */}
       {socialPreviewMode !== 'none' && (
         <div className="absolute inset-0 z-25 pointer-events-none flex flex-col justify-end bg-black/10">
+          {/* Safe-Zone Bounding Guide */}
+          <div className="absolute inset-x-6 top-16 bottom-24 border-2 border-dashed border-amber-400/35 rounded-xl pointer-events-none flex items-start justify-end p-2">
+            <span className="text-[9px] font-mono text-amber-400/80 bg-black/50 px-1.5 py-0.5 rounded">Safe Margin</span>
+          </div>
+
           {/* Top banner info */}
           <div className="absolute top-4 left-4 right-4 flex items-center justify-between text-white text-[10px] font-bold drop-shadow-md">
             <span>Following</span>
