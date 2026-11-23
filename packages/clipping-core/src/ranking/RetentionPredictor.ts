@@ -82,10 +82,10 @@ export class RetentionPredictor {
     // Optimal hook: initialHookScore >= 0.8, loudness > -18 LUFS, WPM >= 150
     const hookFactor = Math.min(1.0, Math.max(0.4, initialHookScore));
     const loudnessFactor = Math.min(1.0, Math.max(0.6, (loudnessAttackDb + 30) / 16));
-    const startWpm = words.filter(w => w.end <= 3.0).length * 20; // 3s scaled to 60s
+    const startWpm = words.filter(w => w.start < 3.0 && w.end > 0).length * 20; // 3s scaled to 60s
     const wpmBonus = startWpm >= 140 ? 0.05 : -0.08;
 
-    const r3 = Math.min(0.95, Math.max(0.45, 0.75 * hookFactor * loudnessFactor + wpmBonus));
+    const r3 = Math.min(0.95, Math.max(0.45, 0.55 + 0.35 * hookFactor * loudnessFactor + wpmBonus));
 
     // 3. Simulate Second-by-Second Curve
     const curve: Array<{ timeSec: number; retentionPct: number }> = [];
@@ -118,12 +118,12 @@ export class RetentionPredictor {
         // Check if active speaker switch or visual transition re-engages viewer
         const isTransition = activeSpeakerSwitchTimes.some(st => Math.abs(st - t) <= 0.8);
         if (isTransition) {
-          stepDecay = -0.005; // Slight dopamine recovery / plateau
+          stepDecay = 0.0; // Dopamine recovery halts drop-off by plateauing (preserves dR/dt <= 0)
         }
       }
 
       const prevR = currentR;
-      currentR = Math.max(0.12, Math.min(1.0, currentR - stepDecay));
+      currentR = Math.max(0.12, Math.min(prevR, currentR - stepDecay));
 
       // Flag steep drop-off points (loss > 4% in 1 second)
       if (prevR - currentR >= 0.035 && t > 2) {

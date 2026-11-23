@@ -64,12 +64,27 @@ export class FaceCollisionAvoidance {
       };
     }
 
+    // Ensure normalized face coordinates (x <= 1.0, y <= 1.0) are scaled to canvas dimensions
+    const scaledBoxes: BoundingBox[] = faceBoxes.map(box => {
+      const isXNorm = box.x > 0 && box.x <= 1.0;
+      const isYNorm = box.y > 0 && box.y <= 1.0;
+      const isWNorm = box.width > 0 && box.width <= 1.0;
+      const isHNorm = box.height > 0 && box.height <= 1.0;
+
+      return {
+        x: isXNorm ? box.x * W : box.x,
+        y: isYNorm ? box.y * H : box.y,
+        width: isWNorm ? box.width * W : box.width,
+        height: isHNorm ? box.height * H : box.height,
+      };
+    });
+
     // Check if any face overlaps the default bottom subtitle zone
     let lowestFaceBottom = 0;
     let highestFaceTop = H;
     let hasBottomConflict = false;
 
-    for (const box of faceBoxes) {
+    for (const box of scaledBoxes) {
       const faceTop = box.y;
       const faceBottom = box.y + box.height;
 
@@ -98,7 +113,7 @@ export class FaceCollisionAvoidance {
     const midSubBottom = midY + subH / 2;
 
     let hasMidConflict = false;
-    for (const box of faceBoxes) {
+    for (const box of scaledBoxes) {
       const faceTop = box.y;
       const faceBottom = box.y + box.height;
       if (faceBottom + margin > midSubTop && faceTop - margin < midSubBottom) {

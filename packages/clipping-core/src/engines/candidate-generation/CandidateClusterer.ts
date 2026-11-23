@@ -49,8 +49,8 @@ export class CandidateClusterer {
   
   private calculateTextSimilarity(a: string, b: string): number {
     if (!a || !b) return 0;
-    const wordsA = new Set(a.toLowerCase().split(/\\W+/));
-    const wordsB = new Set(b.toLowerCase().split(/\\W+/));
+    const wordsA = new Set(a.toLowerCase().split(/\W+/).filter(Boolean));
+    const wordsB = new Set(b.toLowerCase().split(/\W+/).filter(Boolean));
     const intersection = new Set([...wordsA].filter(x => wordsB.has(x)));
     const union = new Set([...wordsA, ...wordsB]);
     return union.size === 0 ? 0 : intersection.size / union.size;

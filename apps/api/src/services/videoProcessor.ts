@@ -1542,10 +1542,10 @@ export class VideoProcessor {
             );
           } else {
             // Horizontal: portrait crop of face area, then zoom up
-            const portraitW = roundEven(inputHeight * (9 / 16));
-            const portraitX = Math.round((inputWidth - portraitW) / 2 + (cropOffset / 50) * (inputWidth - portraitW) / 4);
             const zoomedH = roundEven(inputHeight / zoomFactor);
-            const safeCropY = Math.round(inputHeight * 0.05);
+            const portraitW = roundEven(zoomedH * (9 / 16));
+            const portraitX = Math.round((inputWidth - portraitW) / 2 + (cropOffset / 50) * (inputWidth - portraitW) / 4);
+            const safeCropY = clamp(Math.round(inputHeight * 0.05), 0, inputHeight - zoomedH);
             baseFilters.push(
               `crop=${portraitW}:${zoomedH}:${clamp(portraitX, 0, inputWidth - portraitW)}:${safeCropY},scale=${targetW}:${targetH}:flags=lanczos`
             );

@@ -45,4 +45,37 @@ describe('FaceCollisionAvoidance', () => {
     expect(result.yPercent).toBe(20);
     expect(result.hasConflict).toBe(true);
   });
+
+  it('correctly handles normalized coordinates [0, 1] and avoids subtitle collision', () => {
+    // Face in lower third in normalized coordinates: y = 0.70, height = 0.20 on 1080x1920 canvas
+    // Covers y = 1344px to 1728px in pixel space, overlapping default bottom subtitle (~1497px)
+    const normalizedFaces: BoundingBox[] = [
+      { x: 0.2, y: 0.70, width: 0.3, height: 0.20 },
+    ];
+
+    const result = FaceCollisionAvoidance.resolvePlacement(normalizedFaces, {
+      canvasWidth: 1080,
+      canvasHeight: 1920,
+    });
+
+    expect(result.zone).toBe('middle');
+    expect(result.yPercent).toBe(50);
+    expect(result.hasConflict).toBe(true);
+  });
+
+  it('elevates to top zone when normalized faces cover middle and bottom areas', () => {
+    const normalizedFaces: BoundingBox[] = [
+      { x: 0.2, y: 0.45, width: 0.3, height: 0.15 }, // y = 864 to 1152px (middle)
+      { x: 0.2, y: 0.75, width: 0.3, height: 0.15 }, // y = 1440 to 1728px (bottom)
+    ];
+
+    const result = FaceCollisionAvoidance.resolvePlacement(normalizedFaces, {
+      canvasWidth: 1080,
+      canvasHeight: 1920,
+    });
+
+    expect(result.zone).toBe('top');
+    expect(result.yPercent).toBe(20);
+    expect(result.hasConflict).toBe(true);
+  });
 });

@@ -85,4 +85,62 @@ describe('RetentionPredictor — Audience Retention Curve Simulator', () => {
     expect(withPause.averageRetentionPct).toBeLessThan(normal.averageRetentionPct);
     expect(withPause.pacingMetrics.deadAirDurationSec).toBe(3);
   });
+
+  it('allows 3-second hook retention to scale cleanly up to 0.95 for viral hooks', () => {
+    // 7 words in 3s = 140 WPM -> wpmBonus = 0.05
+    const viralResult = RetentionPredictor.predictRetention({
+      durationSec: 15,
+      words: sampleWords,
+      initialHookScore: 1.0,
+      loudnessAttackDb: -14.0, // ( -14 + 30 ) / 16 = 1.0
+    });
+
+    // 0.55 + 0.35 * 1.0 * 1.0 + 0.05 = 0.95 -> 95%
+    expect(viralResult.hookDropoff3sPct).toBe(95.0);
+    expect(viralResult.viralityIndex).toBeGreaterThanOrEqual(80);
+  });
+
+  it('correctly includes words that cross the 3.0s boundary in 3s pacing calculation', () => {
+    // Exactly 7 words where the 7th word starts at 2.8s and ends at 3.3s
+    const wordsWithBoundaryCrossing: RetentionWordInput[] = [
+      { word: 'One', start: 0.1, end: 0.4 },
+      { word: 'two', start: 0.5, end: 0.8 },
+      { word: 'three', start: 0.9, end: 1.2 },
+      { word: 'four', start: 1.3, end: 1.7 },
+      { word: 'five', start: 1.8, end: 2.2 },
+      { word: 'six', start: 2.3, end: 2.7 },
+      { word: 'seven', start: 2.8, end: 3.3 }, // crosses 3.0s boundary
+    ];
+
+    const result = RetentionPredictor.predictRetention({
+      durationSec: 10,
+      words: wordsWithBoundaryCrossing,
+      initialHookScore: 1.0,
+      loudnessAttackDb: -14.0,
+    });
+
+    // If 7th word were dropped, startWpm would be 6 * 20 = 120 (< 140, wpmBonus = -0.08, r3 = 0.82).
+    // Because it is included (start < 3.0 && end > 0), startWpm = 7 * 20 = 140 (wpmBonus = +0.05, r3 = 0.95).
+    expect(result.hookDropoff3sPct).toBe(95.0);
+  });
+
+  it('enforces audience retention curve monotonicity (dR/dt <= 0) during active speaker transitions', () => {
+    const result = RetentionPredictor.predictRetention({
+      durationSec: 20,
+      words: sampleWords,
+      initialHookScore: 0.85,
+      loudnessAttackDb: -15.0,
+      activeSpeakerSwitchTimes: [4.0, 8.0, 12.0, 16.0], // Multiple speaker switches
+    });
+
+    const curve = result.retentionCurve;
+    expect(curve.length).toBe(21);
+
+    for (let i = 1; i < curve.length; i++) {
+      const prev = curve[i - 1].retentionPct;
+      const curr = curve[i].retentionPct;
+      // Retention must never increase from one second to the next
+      expect(curr).toBeLessThanOrEqual(prev);
+    }
+  });
 });
