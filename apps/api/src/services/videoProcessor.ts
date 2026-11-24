@@ -623,6 +623,7 @@ export class VideoProcessor {
     options?: {
       enablePatternInterrupts?: boolean;
       punchInIntervals?: { startSec: number; endSec: number; scale?: number }[];
+      zoomFactor?: number;
     }
   ): Promise<{ cropFilter: string; cropPlan: SmartCropPlan }> {
     let inputWidth = 1920;
@@ -743,10 +744,13 @@ export class VideoProcessor {
 
     const contentType = nexusCropPlan?.content_type || 'mixed';
     const recommendedZoom = nexusCropPlan?.recommended_zoom;
-    // Lock neutral zoom factor (1.0) to preserve full vertical context and eliminate head/chin cutoffs
-    const zoomFactor = typeof recommendedZoom === 'number' && recommendedZoom > 0 && recommendedZoom <= 1.05
+    // Dynamic optical punch-in scale [1.15, 1.25] (default 1.20 for 16:9 smart_crop) unlocks vertical offset mobility
+    const defaultZoom = isInputVertical ? 1.0 : 1.20;
+    const zoomFactor = typeof recommendedZoom === 'number' && recommendedZoom >= 1.15 && recommendedZoom <= 1.25
       ? recommendedZoom
-      : 1.0;
+      : (typeof options?.zoomFactor === 'number' && options.zoomFactor >= 1.15 && options.zoomFactor <= 1.25
+          ? options.zoomFactor
+          : defaultZoom);
 
     const cropWidth = 1080;
     const cropHeight = 1920;
@@ -834,7 +838,7 @@ export class VideoProcessor {
       let speakerNormY = 0.35; // default upper third
 
       const clipEnd = start + duration;
-      const timedPointsInWindow: { time: number; x: number; y: number; weight: number; trackId?: number }[] = [];
+      const timedPointsInWindow: { time: number; x: number; y: number; weight: number; trackId?: number; faceTop?: number }[] = [];
 
       if (nexusCropPlan && Array.isArray(nexusCropPlan.frames_data) && nexusCropPlan.frames_data.length > 0) {
         // Filter frames strictly within the clip's timestamp window [start, clipEnd]
@@ -853,16 +857,31 @@ export class VideoProcessor {
             if (typeof r.x === 'number' && r.x >= 0 && r.x <= 1) {
               const weight = (typeof r.confidence === 'number' && r.confidence > 0) ? r.confidence : 1;
               const ry = (typeof r.y === 'number' && r.y >= 0 && r.y <= 1) ? r.y : 0.35;
+              const faceTop = typeof r.faceTop === 'number'
+                ? r.faceTop
+                : (typeof r.yMin === 'number'
+                    ? r.yMin
+                    : (typeof r.top === 'number'
+                        ? r.top
+                        : (Array.isArray(r.box) && typeof r.box[1] === 'number' ? r.box[1] : undefined)));
               timedPointsInWindow.push({
                 time: frameTime,
                 x: r.x,
                 y: ry,
                 weight,
-                trackId: typeof r.track === 'number' ? r.track : undefined
+                trackId: typeof r.track === 'number' ? r.track : undefined,
+                faceTop,
               });
             }
           } else if (typeof f.x === 'number' && f.x >= 0 && f.x <= 1) {
-            timedPointsInWindow.push({ time: frameTime, x: f.x, y: typeof f.y === 'number' ? f.y : 0.35, weight: 1 });
+            const faceTop = typeof f.faceTop === 'number' ? f.faceTop : (typeof f.top === 'number' ? f.top : undefined);
+            timedPointsInWindow.push({
+              time: frameTime,
+              x: f.x,
+              y: typeof f.y === 'number' ? f.y : 0.35,
+              weight: 1,
+              faceTop,
+            });
           }
         }
       } else if (nexusCropPlan && Array.isArray(nexusCropPlan.points) && nexusCropPlan.points.length > 0) {
@@ -874,15 +893,32 @@ export class VideoProcessor {
         for (const p of candPoints) {
           const pTime = typeof p.time === 'number' ? p.time : start;
           if (typeof p.x === 'number' && p.x >= 0 && p.x <= 1) {
-            timedPointsInWindow.push({ time: pTime, x: p.x, y: typeof p.y === 'number' ? p.y : 0.35, weight: 1 });
+            const faceTop = typeof p.faceTop === 'number' ? p.faceTop : (typeof p.top === 'number' ? p.top : undefined);
+            timedPointsInWindow.push({
+              time: pTime,
+              x: p.x,
+              y: typeof p.y === 'number' ? p.y : 0.35,
+              weight: 1,
+              faceTop,
+            });
           }
         }
       }
 
+      let dominantFaceNormY: number | undefined = undefined;
       if (timedPointsInWindow.length > 0) {
         const totalWeight = timedPointsInWindow.reduce((s, p) => s + p.weight, 0);
         speakerNormX = timedPointsInWindow.reduce((s, p) => s + p.x * p.weight, 0) / totalWeight;
         speakerNormY = timedPointsInWindow.reduce((s, p) => s + p.y * p.weight, 0) / totalWeight;
+
+        const pointsWithFaceTop = timedPointsInWindow.filter(p => typeof (p as any).faceTop === 'number');
+        if (pointsWithFaceTop.length > 0) {
+          const faceWeight = pointsWithFaceTop.reduce((s, p) => s + p.weight, 0);
+          dominantFaceNormY = pointsWithFaceTop.reduce((s, p) => s + (p as any).faceTop * p.weight, 0) / faceWeight;
+        } else {
+          // Fallback: estimate forehead from speaker eye-line (top of head is ~10% above eye line)
+          dominantFaceNormY = Math.max(0, speakerNormY - 0.10);
+        }
       }
 
       // Compute horizontal framing: dynamic pan if speaker moves or speakers switch across the clip
@@ -978,9 +1014,20 @@ export class VideoProcessor {
         }
       }
 
-      // Golden Eye-Line Anchor: Position eye pupils at 35% from the top of the 1080x1920 frame
-      const idealY = Math.round(speakerNormY * scaledHeight - cropHeight * 0.35);
-      const targetCropY = Math.round(Math.max(0, Math.min(maxVOffset, idealY)));
+      // Golden Ratio Eye-Line Rule: Position eye pupils at 33% from the top of the 1080x1920 frame
+      const targetEyeY = cropHeight * 0.33;
+      const idealY = Math.round(speakerNormY * scaledHeight - targetEyeY);
+      let targetCropY = Math.round(Math.max(0, Math.min(maxVOffset, idealY)));
+
+      // Forehead Protection Rule: ensure minimum headroom of 8% of frame height so top doesn't cut into forehead
+      if (typeof dominantFaceNormY === 'number') {
+        const faceTopScaled = dominantFaceNormY * scaledHeight;
+        const minHeadroom = Math.round(cropHeight * 0.08); // 8% headroom
+        const maxAllowedCropY = Math.round(faceTopScaled - minHeadroom);
+        if (targetCropY > maxAllowedCropY) {
+          targetCropY = Math.round(Math.max(0, Math.min(maxVOffset, maxAllowedCropY)));
+        }
+      }
 
       cropPlan = {
         mode: framingMode === 'dynamic' ? 'dynamic' : 'center',

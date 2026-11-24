@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -8,8 +8,10 @@ import {
   Wand2, Type, Maximize, Share2, Download, Loader2,
   Sparkles, Crop, Zap, TrendingUp, Clock, LayoutTemplate,
   Sliders, Image, FileCheck, Eye, Smartphone, RotateCcw,
-  Layers, ScanFace, Focus
+  Layers, ScanFace, Focus, Copy, Check, Flame, Activity, Gauge
 } from 'lucide-react';
+import { RetentionPredictor, RetentionCurveResult } from '@excerpt/clipping-core';
+import { getClipSocialMetadata, SocialMetadataBundle } from '@/lib/api';
 
 export type FramingMode = 'smart_crop' | 'fit_letterbox' | 'fit_headline' | 'split_stack' | 'ambient_blur' | 'face_focus';
 
@@ -33,11 +35,16 @@ interface EditorSidebarProps {
 
   onExport: (opts: ExportOptions) => void;
   isExporting: boolean;
+  clipId?: string;
+  words?: Array<{ word: string; start: number; end: number }>;
   clipMeta?: {
+    id?: string;
     title?: string;
     duration?: number;
     viralityScore?: number;
     intent?: string;
+    hookText?: string;
+    category?: string;
   };
   // Studio properties
   captionStyle: string;
@@ -163,6 +170,8 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
   bRollSegmentCount = 0,
   onExport,
   isExporting,
+  clipId,
+  words = [],
   clipMeta,
   captionStyle,
   onChangeCaptionStyle,
@@ -210,6 +219,140 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
     if (!s) return '--';
     return `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s`;
   };
+
+  // Retention & Virality Index Calculation via @excerpt/clipping-core RetentionPredictor
+  const effectiveWords = words || [];
+  const effectiveDuration = clipMeta?.duration && clipMeta.duration > 0 ? clipMeta.duration : 30;
+  const initialHook = (clipMeta?.viralityScore ?? 75) / 100;
+
+  const retentionMetrics: RetentionCurveResult = useMemo(() => {
+    return RetentionPredictor.predictRetention({
+      durationSec: effectiveDuration,
+      words: effectiveWords,
+      initialHookScore: Math.max(0.1, Math.min(1.0, initialHook)),
+    });
+  }, [effectiveDuration, effectiveWords, initialHook]);
+
+  const wpm = Math.round(retentionMetrics.pacingMetrics.wordsPerMinute);
+  const pacingBadge = useMemo(() => {
+    if (wpm < 130) {
+      return { label: 'Slow · Trim Pauses', color: 'text-amber-300 bg-amber-500/10 border-amber-500/30' };
+    }
+    if (wpm > 185) {
+      return { label: 'Fast · High Density', color: 'text-cyan-300 bg-cyan-500/10 border-cyan-500/30' };
+    }
+    return { label: 'Optimal Viral Cadence', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30' };
+  }, [wpm]);
+
+  // Sparkline SVG path generation
+  const sparklineWidth = 260;
+  const sparklineHeight = 56;
+  const padTop = 6;
+  const padBottom = 6;
+  const usableHeight = sparklineHeight - padTop - padBottom;
+
+  const { sparklineLineD, sparklineAreaD, hookMarkerX, hookMarkerY } = useMemo(() => {
+    const curve = retentionMetrics.retentionCurve;
+    if (!curve || curve.length === 0) {
+      return { sparklineLineD: '', sparklineAreaD: '', hookMarkerX: null, hookMarkerY: null };
+    }
+
+    const maxT = Math.max(1, effectiveDuration);
+    const points = curve.map(pt => {
+      const x = (pt.timeSec / maxT) * sparklineWidth;
+      const y = padTop + (1 - Math.max(0, Math.min(100, pt.retentionPct)) / 100) * usableHeight;
+      return { x, y, t: pt.timeSec };
+    });
+
+    const lineD = points.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const areaD = `${lineD} L ${sparklineWidth},${sparklineHeight} L 0,${sparklineHeight} Z`;
+
+    const hookT = Math.min(3.0, maxT);
+    const hookX = (hookT / maxT) * sparklineWidth;
+    const hookPoint = points.find(p => p.t >= 3.0) || points[points.length - 1];
+    const hookY = hookPoint ? hookPoint.y : padTop + usableHeight * 0.3;
+
+    return {
+      sparklineLineD: lineD,
+      sparklineAreaD: areaD,
+      hookMarkerX: hookX,
+      hookMarkerY: hookY,
+    };
+  }, [retentionMetrics, effectiveDuration, usableHeight]);
+
+  // Social metadata 1-click copy logic
+  const [copyingPlatform, setCopyingPlatform] = useState<string | null>(null);
+  const [copiedPlatform, setCopiedPlatform] = useState<string | null>(null);
+  const [socialBundleCache, setSocialBundleCache] = useState<SocialMetadataBundle | null>(null);
+
+  const getOrFetchBundle = useCallback(async (): Promise<SocialMetadataBundle> => {
+    if (socialBundleCache) return socialBundleCache;
+    const effectiveId = clipId || clipMeta?.id;
+    if (effectiveId) {
+      try {
+        const bundle = await getClipSocialMetadata(effectiveId);
+        setSocialBundleCache(bundle);
+        return bundle;
+      } catch (err) {
+        console.warn('[EditorSidebar]: Failed to fetch social metadata from API, using client fallback:', err);
+      }
+    }
+    const title = clipMeta?.title || 'Must-Watch Moment';
+    const hook = clipMeta?.hookText || title;
+    const fallback: SocialMetadataBundle = {
+      tiktok: {
+        headline: title,
+        caption: `${hook}\n\nWait until the end... You won't believe what happens next! 🔥 Follow for more moments.`,
+        hashtags: ['#viral', '#fyp', '#trending', '#foryou', '#mindblown'],
+        callToAction: 'Follow for part 2!',
+        recommendedCoverFrameSec: 1.5,
+      },
+      youtubeShorts: {
+        headline: title,
+        caption: `${title}\n\n${hook}\n\nSubscribe for more daily short-form highlights!`,
+        hashtags: ['#shorts', '#viral', '#trending', '#highlights'],
+        callToAction: 'Subscribe for more highlights!',
+        recommendedCoverFrameSec: 1.5,
+      },
+      instagramReels: {
+        headline: title,
+        caption: `${title} 🚀\n\n${hook}\n\nSave this for later and share with someone who needs to see this! 👇`,
+        hashtags: ['#reels', '#viral', '#trending', '#explorepage', '#reelsinstagram'],
+        callToAction: 'Save and share!',
+        recommendedCoverFrameSec: 1.5,
+      },
+      suggestedStickers: ['🔥', '👀', '👇'],
+    };
+    setSocialBundleCache(fallback);
+    return fallback;
+  }, [socialBundleCache, clipId, clipMeta]);
+
+  const handleCopyPlatform = useCallback(async (platform: 'tiktok' | 'youtubeShorts' | 'instagramReels') => {
+    setCopyingPlatform(platform);
+    try {
+      const bundle = await getOrFetchBundle();
+      let text = '';
+      if (platform === 'tiktok') {
+        text = `${bundle.tiktok.headline}\n\n${bundle.tiktok.caption}\n\n${bundle.tiktok.hashtags.join(' ')}`;
+      } else if (platform === 'youtubeShorts') {
+        text = `${bundle.youtubeShorts.headline}\n\n${bundle.youtubeShorts.caption}\n\n${bundle.youtubeShorts.hashtags.join(' ')}`;
+      } else if (platform === 'instagramReels') {
+        text = `${bundle.instagramReels.caption}\n\n${bundle.instagramReels.hashtags.join(' ')}`;
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      }
+      setCopiedPlatform(platform);
+      setTimeout(() => {
+        setCopiedPlatform(prev => (prev === platform ? null : prev));
+      }, 2500);
+    } catch (err) {
+      console.error('[EditorSidebar]: Failed to copy to clipboard:', err);
+    } finally {
+      setCopyingPlatform(null);
+    }
+  }, [getOrFetchBundle]);
 
   return (
     <aside aria-label="Clip Studio Controls" className="w-full h-full bg-[#0a0f1a] border-l border-[#1a2235] flex flex-col overflow-hidden">
@@ -264,6 +407,124 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Audience Retention & Virality Index Visualizer */}
+            <div className="p-4 rounded-2xl bg-[#0d1424] border border-[#1f293d] space-y-3.5 shadow-sm">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="p-1.5 rounded-lg bg-primary/10 text-primary">
+                    <Activity size={14} aria-hidden="true" />
+                  </span>
+                  <span className="text-xs font-black uppercase tracking-wider text-white">
+                    Audience Retention & Virality
+                  </span>
+                </div>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-primary/15 text-primary border border-primary/30">
+                  {Math.round(retentionMetrics.viralityIndex)}/100 Viral Index
+                </span>
+              </div>
+
+              {/* 3 Metrics Grid: Hook, Retention, Pacing */}
+              <div className="grid grid-cols-3 gap-2">
+                {/* 3s Hook */}
+                <div className="p-2.5 rounded-xl bg-[#111827] border border-white/5 space-y-1">
+                  <div className="flex items-center gap-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+                    <Flame size={10} className="text-amber-400" />
+                    <span>3s Hook</span>
+                  </div>
+                  <p className="text-sm font-black text-white">
+                    {retentionMetrics.hookDropoff3sPct.toFixed(1)}%
+                  </p>
+                  <span className="text-[8px] font-semibold text-slate-400 block truncate">
+                    {retentionMetrics.hookDropoff3sPct >= 75 ? '🔥 Punchy Hook' : 'Steady Hook'}
+                  </span>
+                </div>
+
+                {/* Avg Retention */}
+                <div className="p-2.5 rounded-xl bg-[#111827] border border-white/5 space-y-1">
+                  <div className="flex items-center gap-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+                    <TrendingUp size={10} className="text-emerald-400" />
+                    <span>Avg Retention</span>
+                  </div>
+                  <p className="text-sm font-black text-white">
+                    {retentionMetrics.averageRetentionPct.toFixed(1)}%
+                  </p>
+                  <span className="text-[8px] font-semibold text-slate-400 block truncate">
+                    {retentionMetrics.averageRetentionPct >= 60 ? '⚡ High Hold' : 'Average'}
+                  </span>
+                </div>
+
+                {/* Pacing */}
+                <div className="p-2.5 rounded-xl bg-[#111827] border border-white/5 space-y-1">
+                  <div className="flex items-center gap-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+                    <Gauge size={10} className="text-cyan-400" />
+                    <span>Pacing</span>
+                  </div>
+                  <p className="text-sm font-black text-white">
+                    {wpm} <span className="text-[9px] font-normal text-slate-400">WPM</span>
+                  </p>
+                  <span className={`text-[8px] font-bold px-1 py-0.5 rounded border inline-block truncate max-w-full ${pacingBadge.color}`}>
+                    {pacingBadge.label}
+                  </span>
+                </div>
+              </div>
+
+              {/* Sparkline Retention Curve */}
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center justify-between text-[9px] text-slate-400 font-mono">
+                  <span>Retention Curve R(t)</span>
+                  <span className="text-amber-400 font-bold">3s Decision Gate</span>
+                </div>
+                <div className="relative w-full h-14 rounded-xl bg-[#090d16] border border-white/5 p-1 flex items-center justify-center overflow-hidden">
+                  <svg
+                    viewBox={`0 0 ${sparklineWidth} ${sparklineHeight}`}
+                    className="w-full h-full overflow-visible"
+                    preserveAspectRatio="none"
+                    aria-label="Audience retention curve chart"
+                  >
+                    <defs>
+                      <linearGradient id="retentionGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#6366f1" stopOpacity="0.4" />
+                        <stop offset="100%" stopColor="#6366f1" stopOpacity="0.0" />
+                      </linearGradient>
+                    </defs>
+
+                    {/* Area fill */}
+                    {sparklineAreaD && (
+                      <path d={sparklineAreaD} fill="url(#retentionGrad)" />
+                    )}
+
+                    {/* Retention Line */}
+                    {sparklineLineD && (
+                      <path
+                        d={sparklineLineD}
+                        fill="none"
+                        stroke="#818cf8"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    )}
+
+                    {/* 3s Hook Marker Line */}
+                    {hookMarkerX !== null && (
+                      <>
+                        <line
+                          x1={hookMarkerX}
+                          y1="0"
+                          x2={hookMarkerX}
+                          y2={sparklineHeight}
+                          stroke="#f59e0b"
+                          strokeWidth="1.5"
+                          strokeDasharray="2 2"
+                        />
+                        <circle cx={hookMarkerX} cy={hookMarkerY} r="3" fill="#f59e0b" />
+                      </>
+                    )}
+                  </svg>
+                </div>
+              </div>
+            </div>
 
             {/* AI Settings */}
             <div className="space-y-5">
@@ -750,6 +1011,124 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
                     <span className="text-[9px] font-bold capitalize">{mode}</span>
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* 1-Click Social Metadata Copy Buttons */}
+            <div className="space-y-3 pt-2">
+              <div className="text-[9px] text-slate-400 font-black uppercase tracking-[0.2em] flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Share2 size={11} aria-hidden="true" />
+                  1-Click Social Metadata Copy
+                </span>
+                <span className="text-[9px] font-bold text-primary">Viral Ready</span>
+              </div>
+
+              <div className="space-y-2">
+                {/* TikTok Button */}
+                <button
+                  type="button"
+                  onClick={() => handleCopyPlatform('tiktok')}
+                  disabled={copyingPlatform === 'tiktok'}
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#111827] hover:bg-[#1a2438] border border-[#1f2937] hover:border-primary/40 text-left transition-all group"
+                  aria-label="Copy TikTok caption and hashtags"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-base">🎵</span>
+                    <div className="truncate">
+                      <span className="text-xs font-bold text-white block truncate">TikTok Metadata</span>
+                      <span className="text-[9px] text-slate-400 block truncate">Punchy hook + viral tags</span>
+                    </div>
+                  </div>
+
+                  <span className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all shrink-0 ${
+                    copiedPlatform === 'tiktok'
+                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                      : 'bg-white/5 text-slate-300 group-hover:bg-primary/20 group-hover:text-primary'
+                  }`}>
+                    {copiedPlatform === 'tiktok' ? (
+                      <>
+                        <Check size={12} /> Copied!
+                      </>
+                    ) : copyingPlatform === 'tiktok' ? (
+                      <Loader2 size={12} className="animate-spin text-primary" />
+                    ) : (
+                      <>
+                        <Copy size={12} /> Copy
+                      </>
+                    )}
+                  </span>
+                </button>
+
+                {/* YouTube Shorts Button */}
+                <button
+                  type="button"
+                  onClick={() => handleCopyPlatform('youtubeShorts')}
+                  disabled={copyingPlatform === 'youtubeShorts'}
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#111827] hover:bg-[#1a2438] border border-[#1f2937] hover:border-red-500/40 text-left transition-all group"
+                  aria-label="Copy YouTube Shorts caption and hashtags"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-base">▶️</span>
+                    <div className="truncate">
+                      <span className="text-xs font-bold text-white block truncate">YouTube Shorts Metadata</span>
+                      <span className="text-[9px] text-slate-400 block truncate">SEO headline + description</span>
+                    </div>
+                  </div>
+
+                  <span className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all shrink-0 ${
+                    copiedPlatform === 'youtubeShorts'
+                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                      : 'bg-white/5 text-slate-300 group-hover:bg-red-500/20 group-hover:text-red-400'
+                  }`}>
+                    {copiedPlatform === 'youtubeShorts' ? (
+                      <>
+                        <Check size={12} /> Copied!
+                      </>
+                    ) : copyingPlatform === 'youtubeShorts' ? (
+                      <Loader2 size={12} className="animate-spin text-red-400" />
+                    ) : (
+                      <>
+                        <Copy size={12} /> Copy
+                      </>
+                    )}
+                  </span>
+                </button>
+
+                {/* Instagram Reels Button */}
+                <button
+                  type="button"
+                  onClick={() => handleCopyPlatform('instagramReels')}
+                  disabled={copyingPlatform === 'instagramReels'}
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#111827] hover:bg-[#1a2438] border border-[#1f2937] hover:border-pink-500/40 text-left transition-all group"
+                  aria-label="Copy Instagram Reels caption and hashtags"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-base">📸</span>
+                    <div className="truncate">
+                      <span className="text-xs font-bold text-white block truncate">Instagram Reels Metadata</span>
+                      <span className="text-[9px] text-slate-400 block truncate">CTA + targeted hashtag cloud</span>
+                    </div>
+                  </div>
+
+                  <span className={`px-2 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 transition-all shrink-0 ${
+                    copiedPlatform === 'instagramReels'
+                      ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                      : 'bg-white/5 text-slate-300 group-hover:bg-pink-500/20 group-hover:text-pink-400'
+                  }`}>
+                    {copiedPlatform === 'instagramReels' ? (
+                      <>
+                        <Check size={12} /> Copied!
+                      </>
+                    ) : copyingPlatform === 'instagramReels' ? (
+                      <Loader2 size={12} className="animate-spin text-pink-400" />
+                    ) : (
+                      <>
+                        <Copy size={12} /> Copy
+                      </>
+                    )}
+                  </span>
+                </button>
               </div>
             </div>
           </div>

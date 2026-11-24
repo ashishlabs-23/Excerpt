@@ -1,6 +1,7 @@
 'use client';
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { Play, Pause, SkipBack, SkipForward, Maximize2, Volume2, VolumeX, Volume1, Heart, MessageCircle, Share2, Music, Bookmark, MoveVertical } from 'lucide-react';
+import { AudioWaveformTimeline } from './AudioWaveformTimeline';
 
 interface VideoPlayerProps {
   src: string;
@@ -14,6 +15,8 @@ interface VideoPlayerProps {
   faceCentering?: boolean;
   words?: Array<{ word: string; start: number; end: number }>;
   excludedWordIndices?: Set<number>;
+  onToggleExcludeWord?: (index: number) => void;
+  onSetExcludedWords?: (indices: Set<number>) => void;
   captionStyle?: string;
   captionFontSize?: number;
   captionPosition?: 'bottom' | 'middle' | 'top';
@@ -69,7 +72,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   showCaptions = true,
   faceCentering = true,
   words = [],
-  excludedWordIndices = new Set(),
+  excludedWordIndices,
+  onToggleExcludeWord,
+  onSetExcludedWords,
   captionStyle = 'Submagic',
   captionFontSize = 28,
   captionPosition = 'bottom',
@@ -119,14 +124,38 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const progress = clipDuration > 0 ? Math.max(0, Math.min(1, (currentTime - startTime) / clipDuration)) : 0;
 
   // -- Exclusions / skipped intervals logic --
+  const [internalExcluded, setInternalExcluded] = useState<Set<number>>(new Set());
+  const effectiveExcludedWords = excludedWordIndices !== undefined ? excludedWordIndices : internalExcluded;
+
+  const handleToggleExcludeWord = useCallback((idx: number) => {
+    if (onToggleExcludeWord) {
+      onToggleExcludeWord(idx);
+    } else {
+      setInternalExcluded(prev => {
+        const next = new Set(prev);
+        if (next.has(idx)) next.delete(idx);
+        else next.add(idx);
+        return next;
+      });
+    }
+  }, [onToggleExcludeWord]);
+
+  const handleSetExcludedWords = useCallback((next: Set<number>) => {
+    if (onSetExcludedWords) {
+      onSetExcludedWords(next);
+    } else {
+      setInternalExcluded(next);
+    }
+  }, [onSetExcludedWords]);
+
   const excludedIntervals = React.useMemo(() => {
-    if (!words || words.length === 0 || excludedWordIndices.size === 0) return [];
+    if (!words || words.length === 0 || effectiveExcludedWords.size === 0) return [];
     const intervals: Array<{ start: number; end: number }> = [];
     let start: number | null = null;
     let end: number | null = null;
 
     for (let i = 0; i < words.length; i++) {
-      if (excludedWordIndices.has(i)) {
+      if (effectiveExcludedWords.has(i)) {
         if (start === null) {
           start = words[i].start;
         }
@@ -143,11 +172,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       intervals.push({ start, end });
     }
     return intervals;
-  }, [words, excludedWordIndices]);
+  }, [words, effectiveExcludedWords]);
 
   // -- Caption logic matching pipeline kinetic caption generator --
   const phrases = React.useMemo(() => {
-    const activeWords = words.filter((_, idx) => !excludedWordIndices.has(idx));
+    const activeWords = words.filter((_, idx) => !effectiveExcludedWords.has(idx));
     if (activeWords.length === 0) return [];
     const result: Array<{ words: typeof activeWords; start: number; end: number }> = [];
     let group: typeof activeWords = [];
@@ -741,6 +770,17 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               style={{ left: `calc(${progress * 100}% - 7px)` }}
             />
           </div>
+
+          {/* Audio Waveform Timeline & Filler Word Stripper */}
+          <AudioWaveformTimeline
+            words={words}
+            duration={clipDuration}
+            currentTime={Math.max(0, currentTime - startTime)}
+            excludedWordIndices={effectiveExcludedWords}
+            onSeek={(relTime) => seek(startTime + relTime)}
+            onToggleExcludeWord={handleToggleExcludeWord}
+            onSetExcludedWords={handleSetExcludedWords}
+          />
 
           {/* Time + speed */}
           <div className="flex items-center justify-between text-[10px] font-bold">

@@ -757,6 +757,8 @@ function ClipEditorContent() {
                   faceCentering={faceCenteringEnabled}
                   words={videoData.words}
                   excludedWordIndices={excludedWordIndices}
+                  onToggleExcludeWord={handleToggleExcludeWord}
+                  onSetExcludedWords={handleSetExcludedWords}
                   captionStyle={captionStyle}
                   captionFontSize={captionFontSize}
                   captionPosition={captionPosition}
@@ -833,7 +835,10 @@ function ClipEditorContent() {
 
               onExport={handleExport}
               isExporting={isExporting}
+              clipId={videoData?.id || undefined}
+              words={videoData?.words}
               clipMeta={{
+                id: videoData?.id || undefined,
                 title: videoData?.title,
                 duration: clipDuration,
                 viralityScore: videoData?.viralityScore,
@@ -933,7 +938,10 @@ function ClipEditorContent() {
 
                   onExport={handleExport}
                   isExporting={isExporting}
+                  clipId={videoData?.id || undefined}
+                  words={videoData?.words}
                   clipMeta={{
+                    id: videoData?.id || undefined,
                     title: videoData?.title,
                     duration: clipDuration,
                     viralityScore: videoData?.viralityScore,

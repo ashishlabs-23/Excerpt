@@ -1,7 +1,7 @@
 import Groq from "groq-sdk";
 import fs from "fs";
 import path from "path";
-import { VideoProcessor } from "./videoProcessor";
+import { VideoProcessor, getBinaryPath } from "./videoProcessor";
 import { TranscriptionCircuitBreaker } from "./TranscriptionCircuitBreaker";
 
 const processor = new VideoProcessor();
@@ -76,63 +76,87 @@ export class TranscriptionService {
     const audioExtractMs = Date.now() - transcribeStart;
     console.log(`[TranscriptionService]: [AUDIO_EXTRACT_DONE] elapsedMs=${audioExtractMs} ts=${new Date().toISOString()}`);
 
-    const audioSize = fs.statSync(audioPath).size;
-    const sizeMB = audioSize / 1024 / 1024;
-    console.log(`[TranscriptionService]: Audio weight: ${sizeMB.toFixed(2)} MB`);
+    const chunks: string[] = [];
 
-    const MAX_SIZE_MB = 20; // Safe margin for 25 MB Groq limit
-    if (sizeMB < MAX_SIZE_MB) {
-      return this._transcribeChunk(audioPath);
+    try {
+      if (!fs.existsSync(audioPath)) {
+        return { text: '', segments: [], words: [] };
+      }
+
+      const audioSize = fs.statSync(audioPath).size;
+      const sizeMB = audioSize / 1024 / 1024;
+      console.log(`[TranscriptionService]: Audio weight: ${sizeMB.toFixed(2)} MB`);
+
+      // Edge case: empty audio file
+      if (audioSize === 0) {
+        return { text: '', segments: [], words: [] };
+      }
+
+      const MAX_SIZE_MB = 20; // Safe margin for 25 MB Groq limit
+      if (sizeMB < MAX_SIZE_MB) {
+        return await this._transcribeChunk(audioPath);
+      }
+
+      console.log(`[TranscriptionService]: 🧩 Neural Chunking Active -> Splitting ${sizeMB.toFixed(1)}MB audio...`);
+      const generatedChunks = await this._splitAudio(audioPath);
+      chunks.push(...generatedChunks);
+      console.log(`[TranscriptionService]: 🧩 Found ${chunks.length} chunks. Synchronizing...`);
+
+      if (chunks.length === 0) {
+        return { text: '', segments: [], words: [] };
+      }
+
+      let fullText = '';
+      let allSegments: any[] = [];
+      let allWords: any[] = [];
+
+      for (let i = 0; i < chunks.length; i++) {
+        console.log(`[TranscriptionService]: 📡 Neural Decode -> Chunk ${i + 1}/${chunks.length}...`);
+        const result = await this._transcribeChunk(chunks[i]);
+
+        const chunkStart = i * 600;
+        const chunkEnd = chunkStart + 600;
+
+        const filteredSegments = result.segments.filter(seg => {
+          const absoluteStart = seg.start + chunkStart;
+          return i === chunks.length - 1 || absoluteStart < chunkEnd;
+        });
+
+        const offsetSegments = filteredSegments.map(seg => ({
+          ...seg,
+          start: seg.start + chunkStart,
+          end: seg.end + chunkStart,
+        }));
+
+        const filteredWords = (result.words || []).filter(w => {
+          const absoluteStart = w.start + chunkStart;
+          return i === chunks.length - 1 || absoluteStart < chunkEnd;
+        });
+
+        const offsetWords = filteredWords.map(w => ({
+          ...w,
+          start: w.start + chunkStart,
+          end: w.end + chunkStart,
+        }));
+
+        allSegments.push(...offsetSegments);
+        allWords.push(...offsetWords);
+        const chunkText = filteredSegments.map(seg => seg.text).join(' ');
+        fullText += (fullText ? ' ' : '') + chunkText;
+      }
+
+      return { text: fullText, segments: allSegments, words: allWords };
+    } finally {
+      // Guaranteed cleanup of all created temporary chunks and intermediate audio files on success and failure/timeout
+      for (const chunk of chunks) {
+        try {
+          if (fs.existsSync(chunk)) fs.unlinkSync(chunk);
+        } catch {}
+      }
+      try {
+        if (fs.existsSync(audioPath)) fs.unlinkSync(audioPath);
+      } catch {}
     }
-
-    console.log(`[TranscriptionService]: 🧩 Neural Chunking Active -> Splitting ${sizeMB.toFixed(1)}MB audio...`);
-    const chunks = await this._splitAudio(audioPath);
-    console.log(`[TranscriptionService]: 🧩 Found ${chunks.length} chunks. Synchronizing...`);
-
-    let fullText = '';
-    let allSegments: any[] = [];
-    let allWords: any[] = [];
-
-    for (let i = 0; i < chunks.length; i++) {
-      console.log(`[TranscriptionService]: 📡 Neural Decode -> Chunk ${i + 1}/${chunks.length}...`);
-      const result = await this._transcribeChunk(chunks[i]);
-
-      const chunkStart = i * 600;
-      const chunkEnd = chunkStart + 600;
-
-      const filteredSegments = result.segments.filter(seg => {
-        const absoluteStart = seg.start + chunkStart;
-        return i === chunks.length - 1 || absoluteStart < chunkEnd;
-      });
-
-      const offsetSegments = filteredSegments.map(seg => ({
-        ...seg,
-        start: seg.start + chunkStart,
-        end: seg.end + chunkStart,
-      }));
-
-      const filteredWords = (result.words || []).filter(w => {
-        const absoluteStart = w.start + chunkStart;
-        return i === chunks.length - 1 || absoluteStart < chunkEnd;
-      });
-
-      const offsetWords = filteredWords.map(w => ({
-        ...w,
-        start: w.start + chunkStart,
-        end: w.end + chunkStart,
-      }));
-
-      allSegments.push(...offsetSegments);
-      allWords.push(...offsetWords);
-      const chunkText = filteredSegments.map(seg => seg.text).join(' ');
-      fullText += (fullText ? ' ' : '') + chunkText;
-
-      try { fs.unlinkSync(chunks[i]); } catch {}
-    }
-
-    try { fs.unlinkSync(audioPath); } catch {}
-
-    return { text: fullText, segments: allSegments, words: allWords };
   }
 
   private async _splitAudio(inputPath: string): Promise<string[]> {
@@ -140,26 +164,40 @@ export class TranscriptionService {
     const chunkDuration = 600; // 10 minutes
     const overlap = 10;
 
-    const duration = await processor.getVideoDuration(inputPath);
-    const chunks: string[] = [];
-
-    let ffmpeg = 'ffmpeg';
-    const envPath = process.env.FFMPEG_PATH?.trim();
-    if (envPath && fs.existsSync(envPath)) {
-      ffmpeg = envPath;
-    } else {
-      const localPath = path.join(__dirname, '..', '..', 'bin', 'ffmpeg.exe');
-      if (fs.existsSync(localPath)) ffmpeg = localPath;
+    let duration: number;
+    try {
+      duration = await processor.getVideoDuration(inputPath);
+    } catch {
+      return [];
     }
 
+    if (!duration || duration <= 0 || isNaN(duration)) {
+      return [];
+    }
+
+    const chunks: string[] = [];
+    const ffmpeg = getBinaryPath('ffmpeg');
     const { execFile } = require('child_process');
 
     for (let start = 0; start < duration; start += chunkDuration) {
-      const chunkPath = path.join(tempDir, `chunk_${Math.floor(start / chunkDuration).toString().padStart(3, '0')}.mp3`);
+      const chunkPath = path.join(
+        tempDir,
+        `chunk_${Math.floor(start / chunkDuration).toString().padStart(3, '0')}.wav`
+      );
       const actualDuration = Math.min(chunkDuration + overlap, duration - start);
 
       await new Promise<void>((resolve, reject) => {
-        const args = ['-ss', start.toString(), '-i', inputPath, '-t', actualDuration.toString(), '-c', 'copy', '-y', chunkPath];
+        const args = [
+          '-accurate_seek',
+          '-ss', start.toString(),
+          '-i', inputPath,
+          '-t', actualDuration.toString(),
+          '-c:a', 'pcm_s16le',
+          '-ar', '16000',
+          '-ac', '1',
+          '-y',
+          chunkPath
+        ];
         execFile(ffmpeg, args, (error: any) => {
           if (error) reject(error);
           else resolve();
@@ -193,10 +231,15 @@ export class TranscriptionService {
     }
 
     // ── Build request ──────────────────────────────────────────────────────
+    const ext = path.extname(audioPath).toLowerCase();
+    const isWav = ext === '.wav';
+    const mimeType = isWav ? 'audio/wav' : 'audio/mpeg';
+    const fileName = isWav ? 'audio.wav' : 'audio.mp3';
+
     const fileBuffer = fs.readFileSync(audioPath);
-    const fileBlob = new Blob([fileBuffer], { type: 'audio/mpeg' });
+    const fileBlob = new Blob([fileBuffer], { type: mimeType });
     const formData = new FormData();
-    formData.append("file", fileBlob, "audio.mp3");
+    formData.append("file", fileBlob, fileName);
     formData.append("model", "whisper-large-v3-turbo");
     formData.append("response_format", "verbose_json");
     formData.append("timestamp_granularities[]", "word");

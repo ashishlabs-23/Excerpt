@@ -37,9 +37,10 @@ export interface AutoFlipConfig {
   maxVelocityPxPerSec: number;
   maxAccelerationPxPerSec2: number;
   deadZoneRatio: number; // e.g. 0.12 (12% margin where micro-movements are ignored)
-  headroomRatio: number; // e.g. 0.25 (eyes at 25% from top)
+  headroomRatio: number; // e.g. 0.33 (eyes at 33% from top - Golden Ratio Eye-Line Rule)
   minHoldDurationMs: number; // e.g. 800ms
   smoothingWindowMs: number; // e.g. 1000ms
+  opticalScale?: number; // clamp to [1.15, 1.25], default 1.20 for dynamic vertical headroom
 }
 
 export interface AutoFlipKeyframe {
@@ -66,9 +67,10 @@ export class AutoFlipKinematicEngine {
     maxVelocityPxPerSec: 650,
     maxAccelerationPxPerSec2: 1000,
     deadZoneRatio: 0.12,
-    headroomRatio: 0.25,
+    headroomRatio: 0.33,
     minHoldDurationMs: 800,
     smoothingWindowMs: 1000,
+    opticalScale: 1.20,
   };
 
   /**
@@ -92,6 +94,9 @@ export class AutoFlipKinematicEngine {
 
     const config: AutoFlipConfig = { ...this.DEFAULT_CONFIG, ...userConfig };
 
+    // Clamp opticalScale to [1.15, 1.25], defaulting to 1.20 for dynamic vertical headroom
+    const opticalScale = Math.min(1.25, Math.max(1.15, config.opticalScale ?? 1.20));
+
     // Calculate crop dimensions constrained by source dimensions while matching aspect ratio
     const targetAspect = config.targetWidth / config.targetHeight;
     let cropW: number;
@@ -99,12 +104,13 @@ export class AutoFlipKinematicEngine {
 
     if (sourceWidth / sourceHeight > targetAspect) {
       // Source is wider than target aspect ratio (typical 16:9 -> 9:16)
-      cropH = sourceHeight;
-      cropW = Math.round(sourceHeight * targetAspect);
+      // Unlock vertical offset mobility by scaling cropH = round(sourceHeight / opticalScale) < sourceHeight
+      cropH = Math.round(sourceHeight / opticalScale);
+      cropW = Math.round(cropH * targetAspect);
     } else {
       // Source is narrower than target
-      cropW = sourceWidth;
-      cropH = Math.round(sourceWidth / targetAspect);
+      cropW = Math.round(sourceWidth / opticalScale);
+      cropH = Math.round(cropW / targetAspect);
     }
 
     // Step 1: Detect shots and partition frames into shot sequences
@@ -210,7 +216,7 @@ export class AutoFlipKinematicEngine {
     if (shot.length === 0) return [];
 
     // Step 2a: Calculate raw ideal target centers for each frame
-    const rawTargets: Array<{ timestampMs: number; centerX: number; centerY: number; faceId?: string }> = [];
+    const rawTargets: Array<{ timestampMs: number; centerX: number; centerY: number; faceId?: string; faceTop?: number }> = [];
 
     for (const frame of shot) {
       const target = this.calculateIdealTarget(frame, sourceWidth, sourceHeight, config);
@@ -219,6 +225,7 @@ export class AutoFlipKinematicEngine {
         centerX: target.centerX,
         centerY: target.centerY,
         faceId: target.faceId,
+        faceTop: target.faceTop,
       });
     }
 
@@ -284,6 +291,12 @@ export class AutoFlipKinematicEngine {
       let left = Math.round(traj.x - cropW / 2);
       let top = Math.round(traj.y - cropH * config.headroomRatio);
 
+      // Forehead Protection Rule: ensure minimum headroom of 8% of frame height so top doesn't cut into forehead
+      if (rawTargets[i]?.faceTop !== undefined) {
+        const minHeadroom = Math.round(cropH * 0.08); // 8% headroom
+        top = Math.min(top, rawTargets[i].faceTop! - minHeadroom);
+      }
+
       // Clamp within video bounds
       left = Math.max(0, Math.min(left, maxCropX));
       top = Math.max(0, Math.min(top, maxCropY));
@@ -317,7 +330,7 @@ export class AutoFlipKinematicEngine {
     sourceWidth: number,
     sourceHeight: number,
     _config: AutoFlipConfig
-  ): { centerX: number; centerY: number; faceId?: string } {
+  ): { centerX: number; centerY: number; faceId?: string; faceTop?: number } {
     if (frame.faces && frame.faces.length > 0) {
       // Prioritize active speaker with mouth motion (MAR), then largest face
       let bestFace = frame.faces[0];
@@ -339,6 +352,7 @@ export class AutoFlipKinematicEngine {
         centerX: bestFace.bbox.x + bestFace.bbox.width / 2,
         centerY: bestFace.bbox.y + bestFace.bbox.height / 2,
         faceId: bestFace.id,
+        faceTop: bestFace.bbox.y,
       };
     }
 

@@ -6,6 +6,8 @@ module.exports = {
     '**/src/__tests__/**/jobStatus.test.ts',
     '**/src/__tests__/**/apiClient.test.ts',
     '**/src/__tests__/**/upload.test.ts',
+    '**/src/__tests__/**/AudioWaveformTimeline.test.tsx',
+    '**/src/__tests__/**/EditorSidebarInnovations.test.tsx',
   ],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json', 'node'],
   transform: {

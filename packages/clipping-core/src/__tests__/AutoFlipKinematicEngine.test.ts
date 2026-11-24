@@ -11,7 +11,7 @@ describe('AutoFlipKinematicEngine (Google AutoFlip CVPR 2020)', () => {
     expect(plan.totalDurationMs).toBe(0);
   });
 
-  it('handles single frame input with CUT mode', () => {
+  it('handles single frame input with CUT mode and dynamic vertical headroom scaling', () => {
     const singleFrame: AutoFlipPerceptionFrame[] = [{
       timestampMs: 0,
       faces: [{
@@ -28,8 +28,11 @@ describe('AutoFlipKinematicEngine (Google AutoFlip CVPR 2020)', () => {
 
     expect(plan.keyframes).toHaveLength(1);
     expect(plan.keyframes[0].cameraMode).toBe('CUT');
-    expect(plan.keyframes[0].cropBox.width).toBe(608); // 1080 * (1080/1920) rounded
-    expect(plan.keyframes[0].cropBox.height).toBe(1080);
+    // With default opticalScale = 1.20: cropH = round(1080 / 1.20) = 900 < 1080
+    // cropW = round(900 * 1080 / 1920) = 506
+    expect(plan.keyframes[0].cropBox.width).toBe(506);
+    expect(plan.keyframes[0].cropBox.height).toBe(900);
+    expect(plan.keyframes[0].cropBox.height).toBeLessThan(1080);
   });
 
   it('detects shot boundaries and resets kinematics on cuts', () => {
@@ -93,7 +96,7 @@ describe('AutoFlipKinematicEngine (Google AutoFlip CVPR 2020)', () => {
     ];
 
     const plan = AutoFlipKinematicEngine.planReframing(frames, 1920, 1080, {
-      headroomRatio: 0.25,
+      headroomRatio: 0.33,
     });
 
     const crop = plan.keyframes[0].cropBox;
@@ -101,5 +104,59 @@ describe('AutoFlipKinematicEngine (Google AutoFlip CVPR 2020)', () => {
     expect(crop.y).toBeGreaterThanOrEqual(0);
     expect(crop.x + crop.width).toBeLessThanOrEqual(1920);
     expect(crop.y + crop.height).toBeLessThanOrEqual(1080);
+  });
+
+  it('unlocks vertical offset mobility and tracks vertical motion', () => {
+    const frames: AutoFlipPerceptionFrame[] = [
+      { timestampMs: 0, faces: [{ bbox: { x: 960, y: 150, width: 150, height: 150 }, confidence: 0.95 }] },
+      { timestampMs: 1000, faces: [{ bbox: { x: 960, y: 450, width: 150, height: 150 }, confidence: 0.95 }] },
+    ];
+
+    const plan = AutoFlipKinematicEngine.planReframing(frames, 1920, 1080, {
+      opticalScale: 1.20,
+    });
+
+    expect(plan.keyframes).toHaveLength(2);
+    const kf0 = plan.keyframes[0].cropBox;
+    const kf1 = plan.keyframes[1].cropBox;
+
+    // cropH is 900 < 1080, allowing up to 180px of vertical travel
+    expect(kf0.height).toBe(900);
+    expect(kf1.height).toBe(900);
+    expect(1080 - kf0.height).toBe(180);
+
+    // Frame 1 is lower than frame 0, so crop box y moves downwards
+    expect(kf1.y).toBeGreaterThan(kf0.y);
+  });
+
+  it('clamps opticalScale within [1.15, 1.25]', () => {
+    const frames: AutoFlipPerceptionFrame[] = [
+      { timestampMs: 0, faces: [{ bbox: { x: 960, y: 300, width: 150, height: 150 }, confidence: 0.9 }] },
+    ];
+
+    // Under-scale clamped to 1.15
+    const planLow = AutoFlipKinematicEngine.planReframing(frames, 1920, 1080, { opticalScale: 1.0 });
+    expect(planLow.keyframes[0].cropBox.height).toBe(Math.round(1080 / 1.15));
+
+    // Over-scale clamped to 1.25
+    const planHigh = AutoFlipKinematicEngine.planReframing(frames, 1920, 1080, { opticalScale: 1.5 });
+    expect(planHigh.keyframes[0].cropBox.height).toBe(Math.round(1080 / 1.25));
+  });
+
+  it('enforces Forehead Protection Rule (minimum 8% headroom above faceTop)', () => {
+    // Face very close to top of source frame
+    const frames: AutoFlipPerceptionFrame[] = [
+      { timestampMs: 0, faces: [{ bbox: { x: 960, y: 80, width: 200, height: 200 }, confidence: 0.95 }] },
+    ];
+
+    const plan = AutoFlipKinematicEngine.planReframing(frames, 1920, 1080, {
+      opticalScale: 1.20,
+      headroomRatio: 0.33,
+    });
+
+    const kf = plan.keyframes[0].cropBox;
+    const minHeadroom = Math.round(kf.height * 0.08); // 8% of 900 = 72px
+    // Forehead protection ensures cropBox.y <= faceTop - minHeadroom
+    expect(kf.y).toBeLessThanOrEqual(80 - minHeadroom);
   });
 });
