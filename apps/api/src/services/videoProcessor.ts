@@ -7,6 +7,7 @@ import { StageExecutor, ErrorCategory, PipelineError, FrameRecord } from '@excer
 import { assertSafeRemoteVideoUrl } from './urlSafety';
 import { withYtDlpCookies } from '../lib/cookieHelper';
 import { ProductionProcessRunner } from '../infrastructure/process';
+import { HARDWARE_ENCODER_CONFIGS } from '../config';
 
 const binaryPathCache = new Map<string, string>();
 
@@ -111,43 +112,31 @@ export const getBinaryPath = (name: string) => {
 
 export type GenerationMode = 'draft' | 'quality';
 
-export const highQualityEncodeArgs = (mode?: GenerationMode) => {
+export const highQualityEncodeArgs = (mode?: GenerationMode, forcedHw?: string): string[] => {
   const defaultMode: GenerationMode = process.env.RENDER_MODE === 'draft' ? 'draft' : 'quality';
   const effectiveMode: GenerationMode = (mode === 'draft' || mode === 'quality') ? mode : defaultMode;
   const isDraft = effectiveMode === 'draft';
-  const hwAccel = process.env.EXCERPT_HW_ACCEL;
+  let hwAccel = forcedHw ?? process.env.EXCERPT_HW_ACCEL ?? 'qsv';
 
-  if (hwAccel === 'nvenc') {
-    return [
-      '-c:v', 'h264_nvenc',
-      '-preset', isDraft ? 'p4' : 'p6',
-      '-cq', isDraft ? '22' : '19',
-      '-pix_fmt', 'yuv420p',
-      '-c:a', 'aac',
-      '-b:a', isDraft ? '192k' : '320k',
-      '-ar', '48000',
-      '-movflags', '+faststart'
-    ];
+  if (hwAccel === 'auto') {
+    if (process.platform === 'win32') {
+      hwAccel = 'qsv';
+    } else if (process.platform === 'darwin') {
+      hwAccel = 'videotoolbox';
+    } else {
+      hwAccel = 'cpu';
+    }
   }
 
-  if (hwAccel === 'videotoolbox') {
-    return [
-      '-c:v', 'h264_videotoolbox',
-      '-b:v', isDraft ? '4M' : '6M',
-      '-pix_fmt', 'yuv420p',
-      '-c:a', 'aac',
-      '-b:a', isDraft ? '192k' : '320k',
-      '-ar', '48000',
-      '-movflags', '+faststart'
-    ];
+  const config = HARDWARE_ENCODER_CONFIGS[hwAccel] || HARDWARE_ENCODER_CONFIGS[hwAccel.toLowerCase()];
+  if (config) {
+    return config.getArgs(isDraft);
   }
 
-  if (hwAccel === 'qsv') {
+  if (hwAccel !== 'cpu' && hwAccel !== 'libx264') {
+    // Custom/forced hardware encoder parameter (e.g. invalid_hw or test encoder)
     return [
-      '-c:v', 'h264_qsv',
-      '-preset', isDraft ? 'veryfast' : 'medium',
-      '-global_quality', isDraft ? '25' : '20',
-      '-pix_fmt', 'nv12',
+      '-c:v', hwAccel,
       '-c:a', 'aac',
       '-b:a', isDraft ? '192k' : '320k',
       '-ar', '48000',
@@ -156,27 +145,7 @@ export const highQualityEncodeArgs = (mode?: GenerationMode) => {
   }
 
   // CPU libx264 - Baseline tested profile with multi-threading
-  return [
-    '-c:v', 'libx264',
-    '-preset', isDraft ? 'veryfast' : 'fast',
-    '-threads', '0',
-    '-crf', isDraft ? '22' : '18',
-    '-maxrate', isDraft ? '8M' : '12M',
-    '-bufsize', isDraft ? '12M' : '16M',
-    '-profile:v', 'high',
-    '-level', '4.2',
-    '-pix_fmt', 'yuv420p',
-    '-color_primaries', 'bt709',
-    '-color_trc', 'bt709',
-    '-colorspace', 'bt709',
-    '-vsync', 'cfr',
-    '-g', '60',
-    '-keyint_min', '60',
-    '-c:a', 'aac',
-    '-b:a', isDraft ? '192k' : '320k',
-    '-ar', '48000',
-    '-movflags', '+faststart'
-  ];
+  return HARDWARE_ENCODER_CONFIGS.libx264.getArgs(isDraft);
 };
 
 interface VideoDimensions {
@@ -217,13 +186,17 @@ export interface SinglePassRenderOptions {
   hookText?: string;
   totalDurationSec?: number;
   generationMode?: GenerationMode;
-  aspectRatio?: '9:16' | '1:1' | '16:9';
+  aspectRatio?: '9:16' | '1:1' | '16:9' | '1920x1080' | '1920-1080' | string;
   framingMode?: string;
   enablePatternInterrupts?: boolean;
   punchInIntervals?: { startSec: number; endSec: number; scale?: number }[];
   isChunk?: boolean;
   enableParallelChunking?: boolean;
+  enableSilenceCompression?: boolean;
+  forcedHw?: string;
 }
+
+export type RenderClipOptions = SinglePassRenderOptions;
 
 
 interface UserFacingFailureOptions {
@@ -264,7 +237,7 @@ class UserFacingFailure extends Error {
 
 // ── Aspect Ratio Normalization Helper ──────────────────────────────────────────
 export const isLandscapeAspect = (aspect?: string): boolean =>
-  aspect === '16:9' || aspect === '1920-1080';
+  aspect === '16:9' || aspect === '1920-1080' || aspect === '1920x1080';
 
 export class VideoProcessor {
   private redactSensitivePaths(rawMessage: string): string {
@@ -1132,6 +1105,48 @@ export class VideoProcessor {
         const targetW = is169 ? 1920 : 1080;
         const targetH = is169 ? 1080 : 1920;
 
+        // Dead-Air Silence Compression: detect pause gaps > 0.6s and tighten to 0.20s transitions
+        let effectiveDuration = duration;
+        let selectCond: string | null = null;
+        if (options.enableSilenceCompression) {
+          try {
+            const silences = await this.detectSilenceInClip(inputPath, start, duration, -32, 0.6);
+            if (silences.length > 0) {
+              const cuts = silences
+                .filter(s => s.duration > 0.6)
+                .map(s => ({
+                  start: Number((s.start + 0.10).toFixed(3)),
+                  end: Number((s.end - 0.10).toFixed(3))
+                }))
+                .filter(c => c.end > c.start);
+
+              if (cuts.length > 0) {
+                const keepIntervals: Array<{ start: number; end: number }> = [];
+                let cur = 0;
+                for (const cut of cuts) {
+                  if (cut.start > cur) {
+                    keepIntervals.push({ start: cur, end: cut.start });
+                  }
+                  cur = Math.max(cur, cut.end);
+                }
+                if (cur < duration) {
+                  keepIntervals.push({ start: cur, end: duration });
+                }
+
+                if (keepIntervals.length > 0) {
+                  effectiveDuration = keepIntervals.reduce((acc, k) => acc + (k.end - k.start), 0);
+                  selectCond = keepIntervals
+                    .map(k => `between(t,${k.start.toFixed(3)},${k.end.toFixed(3)})`)
+                    .join('+');
+                  console.log(`[VideoProcessor]: Silence compression active: ${cuts.length} pause gaps tightened to 0.20s (${duration.toFixed(2)}s -> ${effectiveDuration.toFixed(2)}s).`);
+                }
+              }
+            }
+          } catch (silenceErr: any) {
+            console.warn(`[VideoProcessor]: Silence compression skipped: ${silenceErr.message}`);
+          }
+        }
+
         const filterParts: string[] = [];
         // Base cropped layer with normalized presentation timestamps
         filterParts.push(`[0:v]${cropFilter},setpts=PTS-STARTPTS[v_cropped]`);
@@ -1176,7 +1191,7 @@ export class VideoProcessor {
           currentV = nextForCaps;
         }
 
-        // 2. ASS Subtitle Burn-in
+        // 2. ASS Subtitle Burn-in (Precedes silence selection to keep subtitle sync intact)
         if (subtitlePath && fs.existsSync(subtitlePath)) {
           const safeAssPath = path.resolve(subtitlePath).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\\\'");
           const nextV = '[v_caps]';
@@ -1189,7 +1204,7 @@ export class VideoProcessor {
           const safeHook = hookText.replace(/'/g, '').replace(/:/g, ' - ');
           const fontPath = 'C\\:/Windows/Fonts/arial.ttf';
           const fontOption = fs.existsSync('C:/Windows/Fonts/arial.ttf') ? `:fontfile='${fontPath}'` : '';
-          const dur = Math.max(0.1, totalDurationSec || duration);
+          const dur = Math.max(0.1, totalDurationSec || effectiveDuration);
           const progressY = is169 ? 1065 : 1905;
           const progressW = targetW;
           const hookFilters = [
@@ -1204,18 +1219,37 @@ export class VideoProcessor {
           currentV = nextV;
         }
 
-        // 4. Audio Dynamic Range & Loudness Normalization + Parameterized Anti-Pop Envelope
+        // 4. Dead-Air Silence Compression: drop dead-air frames across video and burned subtitles simultaneously
+        if (selectCond) {
+          const nextV = '[v_compressed]';
+          filterParts.push(`${currentV}select='${selectCond}',setpts=N/FRAME_RATE/TB${nextV}`);
+          currentV = nextV;
+
+          if (isDualOutput) {
+            const nextClean = '[v_clean_compressed]';
+            filterParts.push(`${cleanV}select='${selectCond}',setpts=N/FRAME_RATE/TB${nextClean}`);
+            cleanV = nextClean;
+          }
+        }
+
+        // 5. Audio Dynamic Range & Loudness Normalization + Parameterized Anti-Pop Envelope
         const fadeInSec = (options as any)?.audioFadeInSec ?? 0.035;
         const fadeOutSec = (options as any)?.audioFadeOutSec ?? 0.035;
-        const fadeStart = Math.max(0, duration - fadeOutSec);
-        const audioFilter = [
+        const fadeStart = Math.max(0, effectiveDuration - fadeOutSec);
+        const audioFilterParts = [
           'asetpts=PTS-STARTPTS',
           'aresample=async=1',
           'highpass=f=80',
+        ];
+        if (selectCond) {
+          audioFilterParts.push(`aselect='${selectCond}',asetpts=N/SR/TB`);
+        }
+        audioFilterParts.push(
           `afade=t=in:st=0:d=${fadeInSec}:curve=hsin`,
           `afade=t=out:st=${fadeStart.toFixed(3)}:d=${fadeOutSec}:curve=hsin`,
-          'loudnorm=I=-16:TP=-1.5:LRA=11:linear=false',
-        ].join(',');
+          'loudnorm=I=-16:TP=-1.5:LRA=11:linear=false'
+        );
+        const audioFilter = audioFilterParts.join(',');
 
         const hasAudio = await this.hasAudioStream(inputPath);
         let audioCleanMap = '[outa]';
@@ -1226,60 +1260,73 @@ export class VideoProcessor {
           if (hasAudio) {
             filterParts.push(`[0:a]${audioFilter},asplit[outa1][outa2]`);
           } else {
-            filterParts.push(`anullsrc=r=48000:cl=stereo,atrim=0:${duration},asplit[outa1][outa2]`);
+            filterParts.push(`anullsrc=r=48000:cl=stereo,atrim=0:${effectiveDuration},asplit[outa1][outa2]`);
           }
         } else {
           if (hasAudio) {
             filterParts.push(`[0:a]${audioFilter}[outa]`);
           } else {
-            filterParts.push(`anullsrc=r=48000:cl=stereo,atrim=0:${duration}[outa]`);
+            filterParts.push(`anullsrc=r=48000:cl=stereo,atrim=0:${effectiveDuration}[outa]`);
           }
         }
 
         const filterGraph = filterParts.join(';');
 
-        let args: string[] = [];
-        if (isDualOutput && options.cleanOutputPath) {
-          args = [
-            ...inputs,
-            '-filter_complex', filterGraph,
-            // Clean output branch
-            '-map', cleanV,
-            '-map', audioCleanMap,
-            '-avoid_negative_ts', 'make_zero',
-            '-t', String(duration),
-            ...highQualityEncodeArgs(generationMode),
-            '-y',
-            options.cleanOutputPath,
-            // Captioned output branch
-            '-map', currentV,
-            '-map', audioCaptionedMap,
-            '-avoid_negative_ts', 'make_zero',
-            '-t', String(duration),
-            ...highQualityEncodeArgs(generationMode),
-            '-y',
-            outputPath
-          ];
-        } else {
-          args = [
-            ...inputs,
-            '-filter_complex', filterGraph,
-            '-map', currentV,
-            '-map', audioCleanMap,
-            '-avoid_negative_ts', 'make_zero',
-            '-t', String(duration),
-            ...highQualityEncodeArgs(generationMode),
-            '-y',
-            outputPath
-          ];
-        }
+        const activeHw = options.forcedHw ?? process.env.EXCERPT_HW_ACCEL;
+        const buildArgs = (hw?: string) => {
+          const encodeFlags = highQualityEncodeArgs(generationMode, hw);
+          if (isDualOutput && options.cleanOutputPath) {
+            return [
+              ...inputs,
+              '-filter_complex', filterGraph,
+              // Clean output branch
+              '-map', cleanV,
+              '-map', audioCleanMap,
+              '-avoid_negative_ts', 'make_zero',
+              '-t', String(effectiveDuration),
+              ...encodeFlags,
+              '-y',
+              options.cleanOutputPath,
+              // Captioned output branch
+              '-map', currentV,
+              '-map', audioCaptionedMap,
+              '-avoid_negative_ts', 'make_zero',
+              '-t', String(effectiveDuration),
+              ...encodeFlags,
+              '-y',
+              outputPath
+            ];
+          } else {
+            return [
+              ...inputs,
+              '-filter_complex', filterGraph,
+              '-map', currentV,
+              '-map', audioCleanMap,
+              '-avoid_negative_ts', 'make_zero',
+              '-t', String(effectiveDuration),
+              ...encodeFlags,
+              '-y',
+              outputPath
+            ];
+          }
+        };
 
+        let args = buildArgs(activeHw);
         const runner = context.processRunner || new ProductionProcessRunner();
-        console.log(`[VideoProcessor]: Executing unified single-pass render (${generationMode || 'draft'}) -> ${outputPath}${isDualOutput ? ` + ${options.cleanOutputPath}` : ''}`);
-        const managed = runner.spawn(bin, args);
+        console.log(`[VideoProcessor]: Executing unified single-pass render (${generationMode || 'draft'}, hw: ${activeHw || 'default'}) -> ${outputPath}${isDualOutput ? ` + ${options.cleanOutputPath}` : ''}`);
+        let managed = runner.spawn(bin, args);
         context.registerProcess(managed);
 
-        const output = await managed.collectOutput();
+        let output = await managed.collectOutput();
+        const isHardwareAttempt = activeHw && activeHw !== 'cpu' && activeHw !== 'libx264';
+        if (output.exitCode !== 0 && isHardwareAttempt) {
+          console.warn(`[VideoProcessor]: Hardware accelerated encode (${activeHw}) failed with exit code ${output.exitCode}. Falling back to CPU libx264...`);
+          args = buildArgs('cpu');
+          managed = runner.spawn(bin, args);
+          context.registerProcess(managed);
+          output = await managed.collectOutput();
+        }
+
         if (output.exitCode !== 0) {
           console.error('[VideoProcessor]: ffmpeg single-pass error:', output.stderr);
           throw new PipelineError({
@@ -1736,47 +1783,73 @@ export class VideoProcessor {
 
         const videoFilterGraph = baseFilters.join(',');
 
-        const preset = isMediumQuality ? 'ultrafast' : 'veryfast';
-        const crf = isMediumQuality ? '24' : '20';
+        const activeHw = (options as any)?.forcedHw ?? process.env.EXCERPT_HW_ACCEL;
+        const buildExportArgs = (hwEncoder?: string): string[] => {
+          const encodeFlags = highQualityEncodeArgs(isMediumQuality ? 'draft' : 'quality', hwEncoder);
+          return [
+            ...(start > 0 ? ['-accurate_seek', '-ss', String(start)] : []),
+            '-i', inputPath,
+            ...(duration ? ['-t', String(duration)] : []),
+            '-vf', videoFilterGraph,
+            ...(audioFilterGraph ? ['-af', audioFilterGraph] : []),
+            ...encodeFlags,
+            '-y',
+            outputPath
+          ];
+        };
 
-        const args = [
-          ...(start > 0 ? ['-accurate_seek', '-ss', String(start)] : []),
-          '-i', inputPath,
-          ...(duration ? ['-t', String(duration)] : []),
-          '-vf', videoFilterGraph,
-          '-c:v', 'libx264',
-          '-preset', preset,
-          '-crf', crf,
-          '-threads', '0',
-          '-profile:v', 'high',
-          '-level', '4.2',
-          '-pix_fmt', 'yuv420p',
-          '-movflags', '+faststart',
-          ...(audioFilterGraph ? ['-af', audioFilterGraph, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000'] : ['-c:a', 'aac', '-b:a', '192k', '-ar', '48000']),
-          '-y',
-          outputPath
-        ];
+        const runExport = (argsToRun: string[]): Promise<string> => {
+          return new Promise<string>((resolve, reject) => {
+            execFile(bin, argsToRun, { maxBuffer: 1024 * 1024 * 500 }, (error, stdout, stderr) => {
+              if (error) {
+                reject({ error, stderr });
+              } else {
+                resolve(outputPath);
+              }
+            });
+          });
+        };
 
-        console.log(`[VideoProcessor]: Exporting custom clip with args: ${args.join(' ')}`);
-        return new Promise<string>((resolve, reject) => {
-          execFile(bin, args, { maxBuffer: 1024 * 1024 * 500 }, (error, stdout, stderr) => {
-            if (error) {
-              console.error('[VideoProcessor]: ffmpeg custom export error:', stderr);
-              reject(new PipelineError({
-                message: `ffmpeg custom export failed: ${error.message}`,
+        try {
+          const initialArgs = buildExportArgs(activeHw);
+          console.log(`[VideoProcessor]: Exporting custom clip with args: ${initialArgs.join(' ')}`);
+          await runExport(initialArgs);
+          console.log(`[VideoProcessor]: Custom clip export successful -> ${outputPath}`);
+          return outputPath;
+        } catch (err: any) {
+          const isHardwareAttempt = activeHw && activeHw !== 'cpu' && activeHw !== 'libx264';
+          if (isHardwareAttempt) {
+            console.warn(`[VideoProcessor]: Hardware accelerated custom export (${activeHw}) failed. Falling back to CPU libx264...`);
+            const cpuArgs = buildExportArgs('cpu');
+            try {
+              await runExport(cpuArgs);
+              console.log(`[VideoProcessor]: Custom clip export fallback successful -> ${outputPath}`);
+              return outputPath;
+            } catch (fallbackErr: any) {
+              console.error('[VideoProcessor]: ffmpeg custom export fallback error:', fallbackErr.stderr);
+              throw new PipelineError({
+                message: `ffmpeg custom export failed: ${fallbackErr.error?.message || fallbackErr.stderr}`,
                 category: ErrorCategory.FFMPEG,
                 stage: 'video_export',
                 component: 'VideoProcessor',
                 provider: 'FFmpeg',
-                exitCode: error.code ? Number(error.code) : undefined,
-                rootCause: stderr || error.message,
-              }));
-              return;
+                exitCode: fallbackErr.error?.code ? Number(fallbackErr.error.code) : undefined,
+                rootCause: fallbackErr.stderr || fallbackErr.error?.message,
+              });
             }
-            console.log(`[VideoProcessor]: Custom clip export successful -> ${outputPath}`);
-            resolve(outputPath);
+          }
+
+          console.error('[VideoProcessor]: ffmpeg custom export error:', err.stderr);
+          throw new PipelineError({
+            message: `ffmpeg custom export failed: ${err.error?.message || err.stderr}`,
+            category: ErrorCategory.FFMPEG,
+            stage: 'video_export',
+            component: 'VideoProcessor',
+            provider: 'FFmpeg',
+            exitCode: err.error?.code ? Number(err.error.code) : undefined,
+            rootCause: err.stderr || err.error?.message,
           });
-        });
+        }
       },
       validateOutput: (outPath) => fs.existsSync(outPath) && fs.statSync(outPath).size > 0,
     });
@@ -1998,6 +2071,65 @@ export class VideoProcessor {
           const start = starts[idx] !== undefined ? starts[idx] : Math.max(0, end - duration);
           silences.push({ start, end, duration });
           idx++;
+        }
+
+        resolve(silences);
+      });
+    });
+  }
+
+  /**
+   * Fast silence interval detection for a specific clip window [start, start + duration].
+   * Returns timestamps and durations relative to the clip start (0.0s).
+   */
+  async detectSilenceInClip(
+    inputPath: string,
+    start: number,
+    duration: number,
+    noiseThresholdDb = -32,
+    minDurationSec = 0.6
+  ): Promise<Array<{ start: number; end: number; duration: number }>> {
+    const bin = getBinaryPath('ffmpeg');
+    return new Promise((resolve) => {
+      const args = [
+        ...(start > 0 ? ['-accurate_seek', '-ss', String(start)] : []),
+        '-i', inputPath,
+        ...(duration > 0 ? ['-t', String(duration)] : []),
+        '-af', `silencedetect=noise=${noiseThresholdDb}dB:d=${minDurationSec}`,
+        '-f', 'null',
+        '-'
+      ];
+
+      execFile(bin, args, { maxBuffer: 1024 * 1024 * 50 }, (_error, stdout, stderr) => {
+        const output = stderr || stdout || '';
+        const silences: Array<{ start: number; end: number; duration: number }> = [];
+        const startRegex = /silence_start:\s*([\d.]+)/g;
+        const endRegex = /silence_end:\s*([\d.]+)\s*\|\s*silence_duration:\s*([\d.]+)/g;
+
+        const starts: number[] = [];
+        let match: RegExpExecArray | null;
+        while ((match = startRegex.exec(output)) !== null) {
+          starts.push(parseFloat(match[1]));
+        }
+
+        let idx = 0;
+        while ((match = endRegex.exec(output)) !== null) {
+          const end = parseFloat(match[1]);
+          const dur = parseFloat(match[2]);
+          const sStart = starts[idx] !== undefined ? starts[idx] : Math.max(0, end - dur);
+          silences.push({ start: sStart, end, duration: dur });
+          idx++;
+        }
+
+        // Handle trailing silence if audio ends during silence
+        if (starts.length > silences.length && duration > 0) {
+          const lastStart = starts[starts.length - 1];
+          if (lastStart < duration) {
+            const dur = duration - lastStart;
+            if (dur >= minDurationSec) {
+              silences.push({ start: lastStart, end: duration, duration: dur });
+            }
+          }
         }
 
         resolve(silences);
