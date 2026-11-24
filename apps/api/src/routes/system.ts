@@ -21,16 +21,54 @@ import { execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 
-// GET /api/system/health - Liveness & capacity. Fast, lightweight.
+// GET /api/system/health - Liveness & capacity. Fast, lightweight, real-time telemetry.
 router.get('/health', (req: Request, res: Response) => {
   const totalMem = os.totalmem();
   const freeMem = os.freemem();
   const memUsagePercent = ((totalMem - freeMem) / totalMem) * 100;
-  const capacity = Math.max(20, Math.min(99, Math.round(100 - (memUsagePercent * 0.25))));
+
+  // 1. Worker fleet status
+  const totalWorkers = workerRegistry.length || 3;
+  const runningWorkers = workerRegistry.filter(w => w.running).length;
+  const workerRatio = totalWorkers > 0 ? (runningWorkers / totalWorkers) : 1;
+
+  // 2. Active background processing jobs
+  let activeJobs = 0;
+  try {
+    const localDbPath = path.join(process.cwd(), 'temp', 'local_db.json');
+    if (fs.existsSync(localDbPath)) {
+      const localDb = JSON.parse(fs.readFileSync(localDbPath, 'utf8'));
+      activeJobs = localDb.jobs?.filter((j: any) => j.status === 'processing').length || 0;
+    }
+  } catch {}
+
+  // 3. Dynamic Live AI Capacity (0 - 100%)
+  // Base available RAM headroom (up to 60 pts)
+  const memHeadroom = Math.max(0, 100 - memUsagePercent) * 0.6;
+  // Worker fleet health (up to 40 pts)
+  const workerHeadroom = workerRatio * 40;
+  // Active job load deduction (15 pts per concurrent processing job)
+  const jobLoadDeduction = activeJobs * 15;
+
+  let capacity = Math.round(memHeadroom + workerHeadroom - jobLoadDeduction);
+  capacity = Math.max(5, Math.min(99, capacity));
+
+  let status: 'active' | 'degraded' | 'offline' = 'active';
+  if (runningWorkers === 0 || capacity < 10) {
+    status = 'offline';
+  } else if (workerRatio < 1 || capacity < 30) {
+    status = 'degraded';
+  }
 
   res.json({
-    status: 'ok',
+    status,
     capacity,
+    workers: {
+      total: totalWorkers,
+      running: runningWorkers,
+    },
+    activeJobs,
+    memoryUsagePercent: Math.round(memUsagePercent),
     commit: GIT_COMMIT,
     buildTime: BUILD_TIMESTAMP,
     version: API_VERSION
