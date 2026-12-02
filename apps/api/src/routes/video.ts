@@ -279,7 +279,34 @@ async function signClip(clip: any): Promise<any> {
       }
     }
     
-    return updatedClip;
+    let artifactStatus: 'pending' | 'validating' | 'playable' | 'failed' = 'validating';
+    if (clip.status === 'failed' || clip.status === 'dead_letter') {
+      artifactStatus = 'failed';
+    } else if (clip.status === 'pending' || clip.status === 'processing') {
+      artifactStatus = 'pending';
+    } else {
+      const hasPlayableUrl = Boolean(
+        updatedClip.video_url &&
+        !String(updatedClip.video_url).includes('storage.local')
+      );
+      const localPath = resolveLocalClipPath(
+        updatedClip.storage_path || updatedClip.video_url || '',
+        updatedClip.job_id,
+        true,
+        false
+      );
+      if (hasPlayableUrl || (localPath && fs.existsSync(localPath))) {
+        artifactStatus = 'playable';
+      }
+    }
+
+    return {
+      ...updatedClip,
+      artifact_status: clip.artifact_status || artifactStatus,
+      play_url: updatedClip.video_url || null,
+      thumbnail_status: updatedClip.thumbnail_url ? 'ready' : 'pending',
+      validation_error: clip.validation_error || clip.failed_reason || null,
+    };
   } catch (signError: any) {
     console.warn(`[VideoRoute]: Failed to re-sign URL for clip ${clip.id || 'unknown'}:`, signError.message);
     // Return updatedClip even on partial failure — at least one URL may have been signed
@@ -290,7 +317,15 @@ async function signClip(clip: any): Promise<any> {
 async function signClips(clips: any[]): Promise<any[]> {
   if (!Array.isArray(clips)) return [];
   const signed = await Promise.all(clips.map(signClip));
-  return signed.filter(c => c && (c.status === 'uploaded' || Boolean(c.video_url || c.video_file || c.storage_path)));
+  return signed.filter(
+    c =>
+      c &&
+      c.artifact_status !== 'failed' &&
+      (c.status === 'uploaded' ||
+        c.artifact_status === 'playable' ||
+        c.artifact_status === 'validating' ||
+        Boolean(c.video_url || c.video_file || c.storage_path))
+  );
 }
 
 async function streamClipResponse(
@@ -853,7 +888,6 @@ router.post('/purge', jobSubmissionRateLimit, requireUserJWT, async (req: Reques
  */
 router.get('/jobs', requireUserJWT, async (req: Request, res: Response) => {
   const userId = req.user.id || req.user.uid;
-  const isDev = process.env.NODE_ENV !== 'production' || userId === '00000000-0000-0000-0000-000000000000';
 
   // 1. Try Firestore (primary)
   try {
@@ -897,12 +931,9 @@ router.get('/jobs', requireUserJWT, async (req: Request, res: Response) => {
     let query = supabase()
       .from('jobs')
       .select('*')
+      .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(25);
-
-    if (!isDev) {
-      query = query.eq('user_id', userId);
-    }
 
     let { data, error } = await query;
 
@@ -910,6 +941,7 @@ router.get('/jobs', requireUserJWT, async (req: Request, res: Response) => {
       const fallback = await supabase()
         .from('jobs')
         .select('*')
+        .eq('user_id', userId)
         .order('created_at', { ascending: false })
         .limit(25);
       data = fallback.data;
@@ -946,7 +978,7 @@ router.get('/jobs', requireUserJWT, async (req: Request, res: Response) => {
     try {
       const localDb = JSON.parse(fs.readFileSync(localDbPath, 'utf8'));
       const userJobs = (localDb.jobs || [])
-        .filter((j: any) => isDev || j.user_id === userId)
+        .filter((j: any) => j.user_id === userId)
         .sort((a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
         .slice(0, 25);
       return res.json(userJobs);
@@ -957,7 +989,6 @@ router.get('/jobs', requireUserJWT, async (req: Request, res: Response) => {
 
 router.get('/jobs/active', requireUserJWT, async (req: Request, res: Response) => {
   const userId = req.user.id || req.user.uid;
-  const isDev = process.env.NODE_ENV !== 'production' || userId === '00000000-0000-0000-0000-000000000000';
   const activeStatuses = ['queued', 'processing', 'retrying', 'transcribing', 'detecting_clips', 'recovering', 'cutting', 'captioning', 'rendering', 'waiting_render', 'ready_for_delivery_validation', 'finalizing'];
 
   // 1. Try Firestore (primary)
@@ -984,12 +1015,9 @@ router.get('/jobs/active', requireUserJWT, async (req: Request, res: Response) =
     let query = supabase()
       .from('jobs')
       .select('*')
+      .eq('user_id', userId)
       .in('status', activeStatuses)
       .order('created_at', { ascending: false });
-
-    if (!isDev) {
-      query = query.eq('user_id', userId);
-    }
 
     const { data, error } = await query;
     if (!error && data) return res.json(data);
@@ -1009,12 +1037,18 @@ router.get('/clips', requireUserJWT, async (req: Request, res: Response) => {
     const allClips: any[] = [];
     const seenClipIds = new Set<string>();
 
-    // 1. Fetch from active local queue first (has latest uploaded status and storage paths)
+    // 1. Fetch from active local queue first (scoped to user's jobs or userId)
+    const userJobs = await firebaseDb.listJobsForUser(userId, 50);
+    const userJobIds = new Set(userJobs.map((j: any) => j.id));
     try {
       const queue = firebaseDb.readQueue();
       if (queue.clips) {
         for (const [id, c] of Object.entries(queue.clips)) {
           const clip: any = c;
+          const clipOwner = clip.userId || clip.user_id;
+          const clipJobId = clip.jobId || clip.job_id;
+          if (clipOwner && clipOwner !== userId) continue;
+          if (!clipOwner && clipJobId && !userJobIds.has(clipJobId)) continue;
           const videoUrl = clip.videoUrl || clip.video_url || clip.storage_path;
           // Ignore test fixtures, mock URLs, or invalid clips without playable media
           if (!videoUrl || videoUrl.includes('storage.local') || id.startsWith('clip_dup_') || id.includes('test')) {
@@ -1025,7 +1059,7 @@ router.get('/clips', requireUserJWT, async (req: Request, res: Response) => {
             allClips.push({
               ...clip,
               id: clip.id || id,
-              job_id: clip.jobId || clip.job_id,
+              job_id: clipJobId,
               video_url: videoUrl,
               created_at: clip.createdAt || clip.created_at,
             });
@@ -1035,7 +1069,7 @@ router.get('/clips', requireUserJWT, async (req: Request, res: Response) => {
     } catch {}
 
     // 2. Fetch from Firestore jobs
-    const jobs = await firebaseDb.listJobsForUser(userId, 50);
+    const jobs = userJobs;
     for (const j of jobs) {
       const jobRecord: any = j;
       const clips = await firebaseDb.getClipsForJob(j.id);
@@ -1063,12 +1097,13 @@ router.get('/clips', requireUserJWT, async (req: Request, res: Response) => {
       }
     }
 
-    // 3. Fallback to Supabase
+    // 3. Fallback to Supabase (strictly user-scoped)
     if (allClips.length === 0) {
       try {
         const { data } = await supabase()
           .from('clips')
           .select('*')
+          .eq('user_id', userId)
           .order('created_at', { ascending: false })
           .limit(50);
         if (data) {
@@ -1235,34 +1270,7 @@ router.get('/status/:jobId', requireUserJWT, async (req: Request, res: Response)
 });
 
 
-/**
- * @route   GET /api/video/clips
- * @desc    Get all recent clips
- */
-router.get('/clips', requireUserJWT, async (req: Request, res: Response) => {
-  const db = new DatabaseService();
-  try {
-    let clips: any[] = [];
-    try {
-      clips = (await db.getRecentClips(req.user.id)) || [];
-    } catch {}
-
-    if (!clips || clips.length === 0) {
-      clips = await firebaseDb.listAllClips(50);
-    }
-    const signedClips = await signClips(clips);
-    return res.json(signedClips);
-  } catch (error: any) {
-    console.warn('[VideoRoute]: Failed to fetch recent clips from DB, checking local queue:', error.message);
-    try {
-      const localClips = await firebaseDb.listAllClips(50);
-      const signedClips = await signClips(localClips);
-      return res.json(signedClips);
-    } catch {
-      return res.status(500).json({ error: 'Internal server error' });
-    }
-  }
-});
+// Consolidated /clips handler is defined above (strictly user-scoped)
 
 /**
  * @route   GET /api/video/clip/:clipId

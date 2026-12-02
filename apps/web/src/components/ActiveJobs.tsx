@@ -36,6 +36,7 @@ export const ActiveJobs: React.FC<{ onJobSelect?: (job: any) => void }> = ({ onJ
   const [jobs, setJobs] = useState<Job[]>([]);
   const [resolvedTitles, setResolvedTitles] = useState<Record<string, string>>({});
   const [isInitialLoad, setIsInitialLoad] = useState(true);
+  const [jobsError, setJobsError] = useState<string | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [showLeftArrow, setShowLeftArrow] = useState(false);
   const [showRightArrow, setShowRightArrow] = useState(true);
@@ -47,9 +48,14 @@ export const ActiveJobs: React.FC<{ onJobSelect?: (job: any) => void }> = ({ onJ
       if (response.ok) {
         const data = await response.json();
         setJobs(data);
+        setJobsError(null);
+      } else {
+        const reqId = response.headers.get('x-request-id');
+        setJobsError(`Jobs request failed (HTTP ${response.status})${reqId ? ` • ${reqId}` : ''}`);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to fetch jobs:', error);
+      setJobsError(error?.message || 'Network error fetching active jobs');
     } finally {
       setIsInitialLoad(false);
     }
@@ -262,6 +268,18 @@ export const ActiveJobs: React.FC<{ onJobSelect?: (job: any) => void }> = ({ onJ
         )}
 
         {/* Horizontal scrollable row */}
+        {jobsError && (
+          <div className="mb-4 px-4 py-3 rounded-xl border border-red-500/30 bg-red-500/10 flex items-center justify-between gap-4">
+            <span className="text-xs text-red-200">{jobsError}</span>
+            <button
+              type="button"
+              onClick={fetchJobs}
+              className="px-3 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-[11px] font-bold uppercase tracking-wider text-red-100"
+            >
+              Retry
+            </button>
+          </div>
+        )}
         <div 
           ref={scrollContainerRef}
           className="flex overflow-x-auto gap-6 pb-6 pt-2 scrollbar-none snap-x snap-mandatory scroll-smooth"

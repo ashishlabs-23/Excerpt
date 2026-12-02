@@ -73,6 +73,8 @@ export const RecentClips: React.FC<RecentClipsProps> = ({ clips, mode = 'clips' 
   const [downloadingId, setDownloadingId] = React.useState<string | null>(null);
   const [selectedClip, setSelectedClip] = React.useState<Clip | null>(null);
   const [sharedId, setSharedId] = React.useState<string | null>(null);
+  const [fetchError, setFetchError] = React.useState<{ message: string; requestId?: string; status?: number } | null>(null);
+  const [isLoadingLibrary, setIsLoadingLibrary] = React.useState<boolean>(false);
   const [copiedMetadataId, setCopiedMetadataId] = React.useState<string | null>(null);
   const [showMockup, setShowMockup] = React.useState(false);
   
@@ -111,45 +113,56 @@ export const RecentClips: React.FC<RecentClipsProps> = ({ clips, mode = 'clips' 
   };
 
   const fetchClips = async () => {
+    setIsLoadingLibrary(true);
+    setFetchError(null);
     try {
       if (mode === 'voiceovers') {
         const response = await authFetch('/api/voiceover/all');
-        if (response.ok) {
-          const data = await response.json();
-          // Map voiceover_clips to Clip interface
-          const mapped = data.filter((v: any) => v.status === 'completed' && v.video_path).map((v: any) => ({
-            id: v.id,
-            job_id: v.source_clip_id,
-            video_url: v.video_path,
-            thumbnail_url: v.clips?.thumbnail_url,
-            title: `Voiceover: ${v.clips?.title || 'Clip'}`,
-            start_time: v.clips?.start_time || 0,
-            end_time: v.clips?.end_time || 15,
-            content: v.narration_text,
-            created_at: v.created_at,
-            metadata: {
-              title: `[${v.provider.toUpperCase()} TTS] ${v.clips?.title || ''}`,
-              generation_mode: 'voiceover',
-              generation_intent: 'storyteller'
-            }
-          }));
-          setAllClips(mapped);
+        if (!response.ok) {
+          const reqId = response.headers.get('x-request-id') || undefined;
+          setFetchError({ message: `Failed to load voiceovers (HTTP ${response.status})`, requestId: reqId, status: response.status });
+          return;
         }
+        const data = await response.json();
+        // Map voiceover_clips to Clip interface
+        const mapped = data.filter((v: any) => v.status === 'completed' && v.video_path).map((v: any) => ({
+          id: v.id,
+          job_id: v.source_clip_id,
+          video_url: v.video_path,
+          thumbnail_url: v.clips?.thumbnail_url,
+          title: `Voiceover: ${v.clips?.title || 'Clip'}`,
+          start_time: v.clips?.start_time || 0,
+          end_time: v.clips?.end_time || 15,
+          content: v.narration_text,
+          created_at: v.created_at,
+          metadata: {
+            title: `[${v.provider.toUpperCase()} TTS] ${v.clips?.title || ''}`,
+            generation_mode: 'voiceover',
+            generation_intent: 'storyteller'
+          }
+        }));
+        setAllClips(mapped);
       } else {
         const response = await authFetch('/api/video/clips');
-        if (response.ok) {
-          const data = await response.json();
-          const valid = Array.isArray(data) ? data.filter((c: any) => 
-            Boolean(c.video_url || c.video_file || c.storage_path) && 
-            c.status !== 'pending' &&
-            !String(c.video_url || '').includes('storage.local') &&
-            !String(c.id || '').startsWith('clip_dup_')
-          ) : [];
-          setAllClips(valid);
+        if (!response.ok) {
+          const reqId = response.headers.get('x-request-id') || undefined;
+          setFetchError({ message: `Failed to load clip library (HTTP ${response.status})`, requestId: reqId, status: response.status });
+          return;
         }
+        const data = await response.json();
+        const valid = Array.isArray(data) ? data.filter((c: any) =>
+          (c.artifact_status === 'playable' || c.artifact_status === 'validating' || Boolean(c.video_url || c.video_file || c.storage_path)) &&
+          c.status !== 'pending' &&
+          c.artifact_status !== 'failed' &&
+          !String(c.video_url || '').includes('storage.local') &&
+          !String(c.id || '').startsWith('clip_dup_')
+        ) : [];
+        setAllClips(valid);
       }
-    } catch {
-      // Silently fail — gallery shows empty state
+    } catch (err: any) {
+      setFetchError({ message: err?.message || 'Network error loading clip library' });
+    } finally {
+      setIsLoadingLibrary(false);
     }
   };
 
@@ -330,7 +343,22 @@ export const RecentClips: React.FC<RecentClipsProps> = ({ clips, mode = 'clips' 
         </div>
       </div>
       
-      {allClips.length === 0 ? (
+      {fetchError ? (
+        <div className="p-8 sm:p-14 rounded-[28px] glass-card border border-red-500/30 bg-red-500/5 flex flex-col items-center justify-center text-center">
+          <h3 className="text-lg font-bold text-red-300 mb-2">Library Unavailable</h3>
+          <p className="text-xs text-red-200/80 max-w-md mb-4">
+            {fetchError.message}
+            {fetchError.requestId ? ` (Request ID: ${fetchError.requestId})` : ''}
+          </p>
+          <button
+            type="button"
+            onClick={fetchClips}
+            className="px-5 py-2.5 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-xs font-bold uppercase tracking-wider text-red-200 transition-colors"
+          >
+            Retry
+          </button>
+        </div>
+      ) : allClips.length === 0 ? (
         <motion.div 
           initial={{ opacity: 0, scale: 0.95 }}
           animate={{ opacity: 1, scale: 1 }}

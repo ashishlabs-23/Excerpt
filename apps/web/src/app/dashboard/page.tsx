@@ -28,6 +28,41 @@ function isTerminalJobStatus(status?: string) {
   return Boolean(status && TERMINAL_JOB_STATUSES.has(status));
 }
 
+function getJobRevisionMs(job: any): number {
+  const raw = job?.updated_at || job?.updatedAt || job?.created_at || job?.createdAt;
+  if (!raw) return 0;
+  const ts = Date.parse(raw);
+  return Number.isFinite(ts) ? ts : 0;
+}
+
+function mergeMonotonicJobState(prev: any, incoming: any): any {
+  if (!incoming) return prev;
+  if (!prev) return incoming;
+  if (prev.id && incoming.id && prev.id !== incoming.id) return incoming;
+
+  const prevTerminal = isTerminalJobStatus(prev.status);
+  const nextStatus = incoming.status === 'success' ? 'completed' : incoming.status;
+  const nextTerminal = isTerminalJobStatus(nextStatus);
+
+  // Never allow a non-terminal stale poll/realtime event to overwrite a terminal state
+  if (prevTerminal && !nextTerminal) {
+    return prev;
+  }
+
+  // If both have timestamps and incoming is strictly older, ignore stale event
+  const prevTs = getJobRevisionMs(prev);
+  const nextTs = getJobRevisionMs(incoming);
+  if (prevTs > 0 && nextTs > 0 && nextTs < prevTs) {
+    return prev;
+  }
+
+  return {
+    ...prev,
+    ...incoming,
+    status: nextStatus || prev.status,
+  };
+}
+
 export default function DashboardPage() {
   const { data: dashboardData, loading: dashLoading } = useDashboard();
   const userClickedCompletedJob = useRef(false);
@@ -81,18 +116,22 @@ export default function DashboardPage() {
   }, []);
 
   const consecutive404s = React.useRef(0);
+  const pollGenerationRef = React.useRef(0);
   const activeGenerationMode = activeJob?.generationMode || (activeJob?.recoveryMode ? "recovery" : "ai");
   const activeJobFailed = activeJob?.status === "failed" || activeJob?.status === "dead_letter" || activeJob?.status === "cancelled";
   
   useEffect(() => {
     if (!lastJobId) return;
 
+    const generation = ++pollGenerationRef.current;
     let timeoutId: NodeJS.Timeout;
     let baseDelay = 3000;
 
     const pollStatus = async () => {
+      if (pollGenerationRef.current !== generation) return;
       try {
         const response = await authFetch(`/api/video/status/${lastJobId}`);
+        if (pollGenerationRef.current !== generation) return;
         const data = await response.json();
         
         console.log(`[Dashboard]: Job status update for ${lastJobId}:`, data);
@@ -153,10 +192,12 @@ export default function DashboardPage() {
               console.warn("[Dashboard]: Missing fields in result schema:", missing, firstClip);
             }
           }
-          setActiveJob({
-            ...data,
-            result: validClips.length > 0 ? validClips : data.result,
-          });
+          setActiveJob((prev: any) =>
+            mergeMonotonicJobState(prev, {
+              ...data,
+              result: validClips.length > 0 ? validClips : data.result,
+            })
+          );
           setLastJobId(null); // Stop polling
           if (!userClickedCompletedJob.current) {
             setTimeout(() => setShowProcessingOverlay(false), 1500);
@@ -164,10 +205,10 @@ export default function DashboardPage() {
           userClickedCompletedJob.current = false;
         } else if (data.status === "failed" || data.status === "dead_letter") {
           console.error("[Dashboard]: Job execution failed:", data.failedReason);
-          setActiveJob(data);
+          setActiveJob((prev: any) => mergeMonotonicJobState(prev, data));
           setLastJobId(null);
         } else {
-          setActiveJob(data);
+          setActiveJob((prev: any) => mergeMonotonicJobState(prev, data));
           timeoutId = setTimeout(pollStatus, baseDelay);
         }
       } catch (error) {
@@ -191,7 +232,7 @@ export default function DashboardPage() {
       if (!response.ok) return;
       const data = await response.json();
       if (data && data.status) {
-        setActiveJob(data);
+        setActiveJob((prev: any) => mergeMonotonicJobState(prev, data));
       }
     } catch (e) {
       console.warn('[Dashboard]: Failed to re-hydrate terminal job state:', e);
@@ -210,16 +251,17 @@ export default function DashboardPage() {
       const normalizedStatus = row.status === 'success' ? 'completed' : row.status;
       const mappedStage = row.stage_label || row.stage || undefined;
 
-      setActiveJob((prev: any) => ({
-        ...(prev || {}),
-        ...row,
-        status: normalizedStatus,
-        progress: typeof row.progress === 'number' ? row.progress : prev?.progress,
-        stage_label: mappedStage || prev?.stage_label,
-        stage: mappedStage || prev?.stage,
-        error: row.error || row.failed_reason || prev?.error,
-        failedReason: row.failed_reason || row.error || prev?.failedReason
-      }));
+      setActiveJob((prev: any) =>
+        mergeMonotonicJobState(prev, {
+          ...row,
+          status: normalizedStatus,
+          progress: typeof row.progress === 'number' ? row.progress : prev?.progress,
+          stage_label: mappedStage || prev?.stage_label,
+          stage: mappedStage || prev?.stage,
+          error: row.error || row.failed_reason || prev?.error,
+          failedReason: row.failed_reason || row.error || prev?.failedReason,
+        })
+      );
 
       if (isTerminalJobStatus(row.status)) {
         hydrateTerminalStatus(row.id || lastJobId!);

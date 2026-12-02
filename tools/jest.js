@@ -10,7 +10,12 @@ const jestBin = candidates.find(c => fs.existsSync(c)) || 'jest';
 
 const env = {
   ...process.env,
-  NODE_PATH: ['C:/Excerpt_Cache/node_modules', process.env.NODE_PATH].filter(Boolean).join(path.delimiter),
+  NODE_PATH: [
+    'C:/Excerpt_Cache/node_modules',
+    'C:/Excerpt_Cache/apps/web/node_modules',
+    'C:/Excerpt_Cache/apps/api/node_modules',
+    process.env.NODE_PATH,
+  ].filter(Boolean).join(path.delimiter),
 };
 
 const result = spawnSync(process.execPath, [jestBin, ...process.argv.slice(2)], {

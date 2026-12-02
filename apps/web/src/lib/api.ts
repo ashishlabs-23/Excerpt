@@ -73,12 +73,19 @@ export async function authHeaders(init?: HeadersInit): Promise<Headers> {
   const headers = new Headers(init);
   const token = await getAccessToken();
 
-  // Temporarily bypass frontend auth check for live testing
-  // if (!token) {
-  //   throw new AuthRequiredError();
-  // }
+  const allowDevBypass =
+    process.env.NODE_ENV !== "production" &&
+    process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS === "true";
 
-  headers.set("Authorization", `Bearer ${token || 'mock-token'}`);
+  if (!token) {
+    if (allowDevBypass) {
+      headers.set("Authorization", "Bearer mock-token");
+      return headers;
+    }
+    throw new AuthRequiredError();
+  }
+
+  headers.set("Authorization", `Bearer ${token}`);
   return headers;
 }
 

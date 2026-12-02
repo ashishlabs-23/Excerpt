@@ -61,19 +61,24 @@ describe('Job Creation & Upload Flow Hardening Tests (Step 3)', () => {
   describe('2. In-Flight Duplicate Detection & API Handling', () => {
 
     it('surfaces "Already Processing" when backend returns 409 conflict for duplicate URLs', async () => {
+      const prevBypass = process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS;
+      process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS = 'true';
       const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
         ok: false,
         status: 409
       } as any);
 
-      const result = await apiClient.createJob('https://www.youtube.com/watch?v=duplicate123', 3);
+      try {
+        const result = await apiClient.createJob('https://www.youtube.com/watch?v=duplicate123', 3);
 
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error.statusCode).toBe(409);
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error.statusCode).toBe(409);
+        }
+      } finally {
+        process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS = prevBypass;
+        fetchSpy.mockRestore();
       }
-
-      fetchSpy.mockRestore();
     });
   });
 

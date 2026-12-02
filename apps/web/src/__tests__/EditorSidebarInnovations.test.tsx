@@ -135,32 +135,44 @@ describe('EditorSidebar Virality Visualizer & 1-Click Social Metadata Tests', ()
     };
 
     it('fetches social metadata bundle successfully from API endpoint', async () => {
+      const prevBypass = process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS;
+      process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS = 'true';
       global.fetch = jest.fn().mockResolvedValue({
         ok: true,
         json: async () => mockBundle,
       } as any);
 
-      const result = await getClipSocialMetadata('clip-test-123');
+      try {
+        const result = await getClipSocialMetadata('clip-test-123');
 
-      expect(global.fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/api/video/clips/clip-test-123/social-metadata'),
-        expect.anything()
-      );
-      expect(result.tiktok.headline).toBe('Shocking 10x Business Hack');
-      expect(result.youtubeShorts.hashtags).toContain('#shorts');
-      expect(result.instagramReels.caption).toContain('Save this reel');
+        expect(global.fetch).toHaveBeenCalledWith(
+          expect.stringContaining('/api/video/clips/clip-test-123/social-metadata'),
+          expect.anything()
+        );
+        expect(result.tiktok.headline).toBe('Shocking 10x Business Hack');
+        expect(result.youtubeShorts.hashtags).toContain('#shorts');
+        expect(result.instagramReels.caption).toContain('Save this reel');
+      } finally {
+        process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS = prevBypass;
+      }
     });
 
     it('handles non-200 responses with an informative error message', async () => {
+      const prevBypass = process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS;
+      process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS = 'true';
       global.fetch = jest.fn().mockResolvedValue({
         ok: false,
         status: 404,
         json: async () => ({ error: 'Clip not found' }),
       } as any);
 
-      await expect(getClipSocialMetadata('nonexistent-clip')).rejects.toThrow(
-        'Clip not found'
-      );
+      try {
+        await expect(getClipSocialMetadata('nonexistent-clip')).rejects.toThrow(
+          'Clip not found'
+        );
+      } finally {
+        process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS = prevBypass;
+      }
     });
 
     it('formats social metadata according to platform specs', () => {

@@ -180,20 +180,85 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
     }
     activeRequestRef.current = "file";
     setIsLoading(true);
-    setUploadStatus({ progress: 0, message: "Uploading video…", type: "uploading" });
-    const formData = new FormData();
-    formData.append("video", file);
-    formData.append("numClips", numClips.toString());
-    formData.append("intent", intent);
-    formData.append("avoidSimilarClips", avoidSimilarClips);
-    formData.append("generationMode", generationMode);
-    formData.append("aspectRatio", aspectRatio);
-    formData.append("framingMode", aspectRatio === '1920-1080' ? 'widescreen' : framingMode);
-    formData.append("captionPreset", captionPreset);
-    formData.append("captionStyle", captionPreset);
-    const xhr = new XMLHttpRequest();
+    setUploadStatus({ progress: 0, message: "Preparing upload…", type: "uploading" });
+    const DIRECT_UPLOAD_THRESHOLD_BYTES = 50 * 1024 * 1024; // 50MB
     try {
       const headers = await authHeaders();
+
+      // Prefer direct-to-object-storage presigned upload for large files
+      if (file.size >= DIRECT_UPLOAD_THRESHOLD_BYTES) {
+        try {
+          const presignRes = await authFetch("/api/video/presigned-upload-url", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              filename: file.name,
+              contentType: file.type || "video/mp4",
+            }),
+          });
+          if (presignRes.ok) {
+            const presignData = await presignRes.json();
+            if (presignData?.uploadUrl && presignData?.publicUrl) {
+              setUploadStatus({ progress: 0, message: "Uploading directly to cloud storage…", type: "uploading" });
+              await new Promise<void>((resolve, reject) => {
+                const putXhr = new XMLHttpRequest();
+                putXhr.open("PUT", presignData.uploadUrl, true);
+                putXhr.setRequestHeader("Content-Type", file.type || "video/mp4");
+                putXhr.upload.addEventListener("progress", (e) => {
+                  if (e.lengthComputable) {
+                    const pct = Math.round((e.loaded / e.total) * 100);
+                    setUploadStatus((prev) => prev ? { ...prev, progress: Math.min(pct, 99) } : null);
+                  }
+                });
+                putXhr.onload = () => {
+                  if (putXhr.status >= 200 && putXhr.status < 300) resolve();
+                  else reject(new Error(`Direct storage upload failed (HTTP ${putXhr.status})`));
+                };
+                putXhr.onerror = () => reject(new Error("Network error during direct upload"));
+                putXhr.send(file);
+              });
+
+              const processRes = await authFetch("/api/video/process", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  videoUrl: presignData.publicUrl,
+                  numClips,
+                  intent,
+                  avoidSimilarClips: avoidSimilarClips === "true",
+                  generationMode,
+                  aspectRatio,
+                  framingMode: aspectRatio === "1920-1080" ? "widescreen" : framingMode,
+                  captionPreset,
+                  captionStyle: captionPreset,
+                }),
+              });
+              const processData = await processRes.json();
+              if (processRes.ok && processData.jobId) {
+                setUploadStatus({ progress: 100, message: "Video uploaded!", type: "success" });
+                setTimeout(() => { onUploadComplete(processData.jobId); setUploadStatus(null); }, 1000);
+                return;
+              }
+              throw new Error(processData.error || "Failed to initialize processing after direct upload");
+            }
+          }
+        } catch (directErr) {
+          console.warn("[UploadZone]: Direct presigned upload unavailable, falling back to multipart API upload:", directErr);
+        }
+      }
+
+      setUploadStatus({ progress: 0, message: "Uploading video…", type: "uploading" });
+      const formData = new FormData();
+      formData.append("video", file);
+      formData.append("numClips", numClips.toString());
+      formData.append("intent", intent);
+      formData.append("avoidSimilarClips", avoidSimilarClips);
+      formData.append("generationMode", generationMode);
+      formData.append("aspectRatio", aspectRatio);
+      formData.append("framingMode", aspectRatio === '1920-1080' ? 'widescreen' : framingMode);
+      formData.append("captionPreset", captionPreset);
+      formData.append("captionStyle", captionPreset);
+      const xhr = new XMLHttpRequest();
       const uploadPromise = new Promise<{ jobId: string; error?: string }>((resolve, reject) => {
         xhr.open("POST", apiUrl("/api/video/upload"), true);
         headers.forEach((value, key) => {
