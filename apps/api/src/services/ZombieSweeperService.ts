@@ -51,13 +51,13 @@ export class ZombieSweeperService {
         }
       }
 
-      // 1. Sweep Jobs (Analysis/Clipping)
-      // Transition 1: pending/processing/cancelling -> stale
+      // 1. Sweep Jobs (Analysis/Clipping + stalled waiting_render fan-in)
+      // Transition 1: pending/processing/cancelling/waiting_render -> stale
       const staleJobThreshold = new Date(Date.now() - this.STALE_THRESHOLD_MINUTES * 60000).toISOString();
       const { data: staleJobs, error: staleJobErr } = await supabase
         .from('jobs')
         .select('id, status, payload')
-        .in('status', ['pending', 'processing', 'detecting_clips', 'transcribing', 'cancelling'])
+        .in('status', ['pending', 'processing', 'detecting_clips', 'transcribing', 'waiting_render', 'cancelling'])
         .lt('updated_at', staleJobThreshold);
 
       if (staleJobs && staleJobs.length > 0) {
@@ -192,10 +192,31 @@ export class ZombieSweeperService {
       // 6. Enforce Local Disk Quota (15 GB ceiling)
       this.sweepLocalDiskQuota();
 
+      // 7. Reconcile stalled local queue jobs (e.g. waiting_render stuck at 85%)
+      this.sweepLocalQueue();
+
     } catch (err) {
       console.error(`[ZombieSweeper]: Error sweeping zombies:`, err);
     } finally {
       this.isRunning = false;
+    }
+  }
+
+  private sweepLocalQueue() {
+    try {
+      const { firebaseDb } = require('./firebaseService');
+      const queue = firebaseDb.readQueue();
+      const { updatedCount, mutated } = reconcileStaleLocalJobs(
+        queue,
+        Date.now(),
+        this.STALE_THRESHOLD_MINUTES * 60000
+      );
+      if (mutated) {
+        firebaseDb.writeQueue(queue);
+        console.warn(`[ZombieSweeper]: Reconciled ${updatedCount} stalled local queue jobs.`);
+      }
+    } catch (err: any) {
+      console.warn(`[ZombieSweeper]: Local queue sweep skipped:`, err?.message);
     }
   }
 
@@ -335,4 +356,74 @@ export class ZombieSweeperService {
       console.warn(`[ZombieSweeper]: sweepLocalDiskQuota error:`, e);
     }
   }
+}
+
+export interface StaleReconcileResult {
+  mutated: boolean;
+  updatedCount: number;
+}
+
+/**
+ * Pure reconciliation helper for local queue jobs (temp/active_queue.json).
+ * Prevents jobs stuck in 'waiting_render' or active states from remaining at 85%
+ * indefinitely when a worker process or callback disappears.
+ */
+export function reconcileStaleLocalJobs(
+  queue: { jobs?: Record<string, any>; renderJobs?: Record<string, any>; clips?: Record<string, any> },
+  nowMs: number = Date.now(),
+  staleThresholdMs: number = 30 * 60 * 1000
+): StaleReconcileResult {
+  if (!queue || !queue.jobs) {
+    return { mutated: false, updatedCount: 0 };
+  }
+
+  let updatedCount = 0;
+  const activeStatuses = new Set(['pending', 'processing', 'detecting_clips', 'transcribing', 'waiting_render']);
+  const renderJobsList = Object.values(queue.renderJobs || {});
+
+  for (const job of Object.values(queue.jobs)) {
+    if (!job || !activeStatuses.has(job.status)) continue;
+
+    const lastTouchRaw = job.heartbeat_at || job.updated_at || job.updatedAt || job.created_at || job.createdAt;
+    const lastTouchMs = lastTouchRaw ? Date.parse(lastTouchRaw) : 0;
+    if (!Number.isFinite(lastTouchMs) || nowMs - lastTouchMs < staleThresholdMs) {
+      continue;
+    }
+
+    if (job.status === 'waiting_render') {
+      const childRenders = renderJobsList.filter((r: any) => (r.job_id || r.jobId) === job.id);
+      const allCompleted =
+        childRenders.length > 0 &&
+        childRenders.every((r: any) => r.status === 'completed' || r.status === 'uploaded');
+      const hasPending = childRenders.some(
+        (r: any) => r.status === 'pending' || r.status === 'processing' || r.status === 'claimed' || r.status === 'rendering'
+      );
+
+      if (allCompleted) {
+        job.status = 'completed';
+        job.progress = 100;
+        job.stage_label = 'Completed (reconciled render fan-in)';
+        job.updated_at = new Date(nowMs).toISOString();
+        updatedCount++;
+        continue;
+      }
+
+      if (!hasPending) {
+        job.status = 'failed';
+        job.failed_reason = 'Timeout: Render fan-in stalled (worker or callback disappeared)';
+        job.stage_label = 'Failed: render fan-in timed out';
+        job.updated_at = new Date(nowMs).toISOString();
+        updatedCount++;
+        continue;
+      }
+    }
+
+    job.status = 'failed';
+    job.failed_reason = 'Timeout: Job heartbeat stalled';
+    job.stage_label = 'Failed: worker heartbeat lost';
+    job.updated_at = new Date(nowMs).toISOString();
+    updatedCount++;
+  }
+
+  return { mutated: updatedCount > 0, updatedCount };
 }

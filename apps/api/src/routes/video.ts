@@ -1087,30 +1087,42 @@ router.get('/clips', requireUserJWT, async (req: Request, res: Response) => {
           }
         }
       }
-      if (jobRecord.result && Array.isArray(jobRecord.result)) {
-        for (const c of jobRecord.result) {
-          if (c?.id && !seenClipIds.has(c.id)) {
-            seenClipIds.add(c.id);
-            allClips.push(c);
-          }
+      const jobClipsList = Array.isArray(jobRecord.result) && jobRecord.result.length > 0
+        ? jobRecord.result
+        : (Array.isArray(jobRecord.clips) ? jobRecord.clips : []);
+      for (const c of jobClipsList) {
+        if (c?.id && !seenClipIds.has(c.id)) {
+          seenClipIds.add(c.id);
+          allClips.push(c);
         }
       }
     }
 
-    // 3. Fallback to Supabase (strictly user-scoped)
+    // 3. Fallback to DatabaseService / Supabase (strictly user-scoped)
     if (allClips.length === 0) {
       try {
-        const { data } = await supabase()
-          .from('clips')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false })
-          .limit(50);
-        if (data) {
-          for (const c of data) {
-            if (!seenClipIds.has(c.id)) {
+        const db = new DatabaseService();
+        const dbClips = await db.getRecentClips(userId);
+        if (Array.isArray(dbClips) && dbClips.length > 0) {
+          for (const c of dbClips) {
+            if (c?.id && !seenClipIds.has(c.id)) {
               seenClipIds.add(c.id);
               allClips.push(c);
+            }
+          }
+        } else {
+          const { data } = await supabase()
+            .from('clips')
+            .select('*')
+            .eq('user_id', userId)
+            .order('created_at', { ascending: false })
+            .limit(50);
+          if (data) {
+            for (const c of data) {
+              if (!seenClipIds.has(c.id)) {
+                seenClipIds.add(c.id);
+                allClips.push(c);
+              }
             }
           }
         }

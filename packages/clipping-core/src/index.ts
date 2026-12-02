@@ -67,6 +67,12 @@ export {
   isStandardAspectRatio,
   getAspectRatioDimensions,
   getAspectRatioNumeric,
+  FormatProfileId,
+  FormatCaptionSafeZone,
+  FormatProfile,
+  FORMAT_PROFILES,
+  getFormatProfile,
+  getEnabledFormatProfiles,
   RenderFormat,
   CaptionPolicy,
 } from './contracts/RenderPlan';

@@ -1,4 +1,5 @@
 export type AspectRatio = '1080-1920' | '1920-1080';
+export type FormatProfileId = AspectRatio | '1080-1080';
 export type RenderFormat = 'mp4';
 export type GenerationMode = 'draft' | 'quality';
 export type RenderQuality = 'high' | 'draft' | 'quality';
@@ -7,6 +8,92 @@ export interface AspectRatioDimensions {
   width: number;
   height: number;
   numericRatio: number;
+}
+
+export interface FormatCaptionSafeZone {
+  marginBottomPx: number;
+  marginTopPx: number;
+  maxLines: number;
+  fontSize: number;
+}
+
+export interface FormatProfile {
+  id: FormatProfileId;
+  label: string;
+  width: number;
+  height: number;
+  numericRatio: number;
+  defaultCropMode: 'smart_crop' | 'widescreen' | 'center_square';
+  fallbackCropMode: 'fit_letterbox' | 'widescreen' | 'fit_blur';
+  captionSafeZone: FormatCaptionSafeZone;
+  optInOnly: boolean;
+}
+
+export const FORMAT_PROFILES: Record<FormatProfileId, FormatProfile> = {
+  '1080-1920': {
+    id: '1080-1920',
+    label: 'Vertical Mobile (Shorts / Reels / TikTok)',
+    width: 1080,
+    height: 1920,
+    numericRatio: 1080 / 1920,
+    defaultCropMode: 'smart_crop',
+    fallbackCropMode: 'fit_letterbox',
+    captionSafeZone: {
+      marginBottomPx: 380,
+      marginTopPx: 180,
+      maxLines: 2,
+      fontSize: 64,
+    },
+    optInOnly: false,
+  },
+  '1920-1080': {
+    id: '1920-1080',
+    label: 'Landscape Widescreen (YouTube / Desktop)',
+    width: 1920,
+    height: 1080,
+    numericRatio: 1920 / 1080,
+    defaultCropMode: 'widescreen',
+    fallbackCropMode: 'widescreen',
+    captionSafeZone: {
+      marginBottomPx: 90,
+      marginTopPx: 60,
+      maxLines: 2,
+      fontSize: 52,
+    },
+    optInOnly: false,
+  },
+  '1080-1080': {
+    id: '1080-1080',
+    label: 'Square Derivative (Opt-In)',
+    width: 1080,
+    height: 1080,
+    numericRatio: 1.0,
+    defaultCropMode: 'center_square',
+    fallbackCropMode: 'fit_blur',
+    captionSafeZone: {
+      marginBottomPx: 140,
+      marginTopPx: 100,
+      maxLines: 2,
+      fontSize: 58,
+    },
+    optInOnly: true,
+  },
+};
+
+export function getFormatProfile(input?: string | null): FormatProfile {
+  if (input === '1080-1080' || input === '1:1') {
+    return FORMAT_PROFILES['1080-1080'];
+  }
+  if (input === '1920-1080' || input === '1920x1080' || input === '16:9') {
+    return FORMAT_PROFILES['1920-1080'];
+  }
+  return FORMAT_PROFILES['1080-1920'];
+}
+
+export function getEnabledFormatProfiles(includeOptInSquare = false): FormatProfile[] {
+  return Object.values(FORMAT_PROFILES).filter(
+    (p) => !p.optInOnly || includeOptInSquare
+  );
 }
 
 export const ASPECT_RATIO_CONFIGS: Record<AspectRatio, AspectRatioDimensions> = {
