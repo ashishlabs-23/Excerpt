@@ -31,6 +31,7 @@ import { firebaseDb } from '../services/firebaseService';
 import { JobFinalizerService } from '../services/render/JobFinalizerService';
 import { StorageCapacityManager, storageCapacityManager } from '../services/StorageCapacityManager';
 import { KinematicCropService } from '../services/media/KinematicCropService';
+import { getFormatProfile, StrategyArena } from '@excerpt/clipping-core';
 
 const PHASE_E_BROLL_ENABLED = process.env.ENABLE_PHASE_E_BROLL === 'true';
 const generativeVisualEngine = new GenerativeVisualEngine();
@@ -320,14 +321,16 @@ export async function processRenderJob(renderJob: any) {
       const renderStart = Date.now();
       const subtitleToBurn = (hasCaptions && fs.existsSync(assFilePath)) ? assFilePath : undefined;
 
-      const is169 = payload.aspectRatio === '16:9' || payload.aspectRatio === '1920-1080';
+      const formatProfile = getFormatProfile(payload.aspectRatio);
+      const is169 = formatProfile.id === '1920-1080';
+      let effectiveFramingMode: string = (payload.framingMode as string) || (is169 ? 'widescreen' : 'smart_crop');
       let effectiveCropPlan = cropPlan;
-      if (!is169 && payload.faceData && (payload.enableKinematicCrop || payload.kinematic) && payload.framingMode !== 'fit_headline' && payload.framingMode !== 'fit_letterbox') {
+      if (!is169 && payload.faceData && (payload.enableKinematicCrop || payload.kinematic) && effectiveFramingMode !== 'fit_headline' && effectiveFramingMode !== 'fit_letterbox') {
         try {
           const kinematicCropService = new KinematicCropService();
           const dims = await processor.getVideoDimensions(videoPath).catch(() => ({ width: 1920, height: 1080 }));
-          const targetW = 1080;
-          const targetH = 1920;
+          const targetW = formatProfile.width;
+          const targetH = formatProfile.height;
           const trajectory = kinematicCropService.computeTrajectory(
             payload.faceData,
             dims.width,
@@ -340,8 +343,36 @@ export async function processRenderJob(renderJob: any) {
             targetW,
             targetH
           );
-          effectiveCropPlan = { ...(cropPlan || {}), kinematicFilter };
-          console.log(`[RenderWorker]: AutoFlip kinematic filter generated for clip ${clipId}`);
+
+          // Pre-render StrategyArena gate for automatic framing
+          const hasFaces = Array.isArray(payload.faceData) && payload.faceData.length > 0;
+          const arenaResult = StrategyArena.evaluateStrategies(formatProfile.id, [
+            {
+              id: 'active_speaker_track',
+              subjectCoverage: hasFaces ? 0.90 : 0.40,
+              headroomSafety: hasFaces ? 0.88 : 0.60,
+              captionCollisionFree: 0.90,
+              motionSmoothness: trajectory.keyframes.length <= 1 ? 1.0 : 0.85,
+              continuityScore: 0.88,
+            },
+            {
+              id: 'fit_letterbox',
+              subjectCoverage: 1.0,
+              headroomSafety: 1.0,
+              captionCollisionFree: 1.0,
+              motionSmoothness: 1.0,
+              continuityScore: 1.0,
+            },
+          ]);
+
+          if (arenaResult.winningStrategy.id === 'fit_letterbox' || arenaResult.winningStrategy.id === 'ambient_blur') {
+            effectiveFramingMode = arenaResult.winningStrategy.id;
+            effectiveCropPlan = null;
+            console.log(`[RenderWorker]: StrategyArena selected safe fallback '${effectiveFramingMode}' for clip ${clipId}`);
+          } else {
+            effectiveCropPlan = { ...(cropPlan || {}), kinematicFilter, strategyArena: arenaResult.winningStrategy };
+            console.log(`[RenderWorker]: AutoFlip kinematic filter generated for clip ${clipId}`);
+          }
         } catch (kErr: any) {
           console.warn(`[RenderWorker]: Kinematic crop generation skipped: ${kErr.message}`);
         }
@@ -353,14 +384,14 @@ export async function processRenderJob(renderJob: any) {
         cleanOutputPath: cleanOutputPath,
         start: clipStart,
         duration: clipDurationSec,
-        cropPlan: (is169 || payload.framingMode === 'fit_headline' || payload.framingMode === 'fit_letterbox') ? null : effectiveCropPlan,
+        cropPlan: (is169 || effectiveFramingMode === 'fit_headline' || effectiveFramingMode === 'fit_letterbox') ? null : effectiveCropPlan,
         subtitlePath: subtitleToBurn,
         bRollClips: renderedClips.length > 0 ? renderedClips : undefined,
         hookText: (PHASE_E_BROLL_ENABLED && hookText) ? hookText : undefined,
         totalDurationSec: actualRenderedDurationSec,
         generationMode,
         aspectRatio: is169 ? '16:9' : ((payload.aspectRatio as '9:16' | '1:1' | '16:9') || '9:16'),
-        framingMode: (payload.framingMode as string) || (is169 ? 'widescreen' : 'smart_crop'),
+        framingMode: effectiveFramingMode,
       });
       cropMs = Date.now() - renderStart;
       captionMs = 0; // Unified into single pass

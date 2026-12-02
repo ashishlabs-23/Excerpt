@@ -1,48 +1,83 @@
 import { StoryArc, CandidateRange } from '../../types/pipeline';
+import {
+  ContentShape,
+  PlatformDurationCap,
+  getContentShapeDurationPolicy,
+} from '../../planning/types';
+
+export interface CandidateGenerationOptions {
+  contentShape?: ContentShape;
+  platformCap?: PlatformDurationCap;
+  sourceDurationSec?: number;
+}
 
 export class CandidateGenerator {
   
   /**
    * Generates multiple distinct edit boundaries (candidates) for a single StoryArc.
-   * Emulates a human editor trying different cuts (e.g. tight hook vs loose context).
+   * Uses content-shape & platform-cap duration policies instead of a global 60s cap.
    */
-  public generateCandidates(story: StoryArc): StoryArc {
+  public generateCandidates(
+    story: StoryArc,
+    options: CandidateGenerationOptions = {}
+  ): StoryArc {
     const candidates: CandidateRange[] = [];
-    
-    // Core boundaries
-    const { hook_start, climax, resolution } = story.boundaries;
-    const coreDuration = resolution - hook_start;
-    
-    // 1. The Core Cut (Exactly what the AI boundary says)
+    const {
+      contentShape = 'insight',
+      platformCap,
+      sourceDurationSec,
+    } = options;
+
+    const policy = getContentShapeDurationPolicy(contentShape, platformCap);
+    const hardMaxSec = policy.hardMaxSec ?? policy.maxSec;
+    const targetSec = policy.targetSec ?? Math.round((policy.minSec + policy.maxSec) / 2);
+
+    // Core boundaries (finite, non-negative, clamped to sourceDuration if provided)
+    const rawHookStart = Number.isFinite(story.boundaries.hook_start) ? Math.max(0, story.boundaries.hook_start) : 0;
+    const rawClimax = Number.isFinite(story.boundaries.climax) ? Math.max(rawHookStart, story.boundaries.climax) : rawHookStart;
+    const rawResolution = Number.isFinite(story.boundaries.resolution) ? Math.max(rawHookStart + 1, story.boundaries.resolution) : rawHookStart + targetSec;
+    const clampEnd = (t: number) =>
+      typeof sourceDurationSec === 'number' && Number.isFinite(sourceDurationSec)
+        ? Math.min(sourceDurationSec, t)
+        : t;
+
+    const hook_start = rawHookStart;
+    const climax = rawClimax;
+    const resolution = clampEnd(rawResolution);
+    const coreDuration = Math.max(0, resolution - hook_start);
+
+    // 1. The Core Cut (bounded by policy hardMaxSec when applicable)
     candidates.push({
       start: hook_start,
-      end: resolution,
-      reasoning: 'Core story arc from hook to resolution.'
+      end: coreDuration > hardMaxSec ? clampEnd(hook_start + hardMaxSec) : resolution,
+      reasoning: `Core ${contentShape} story arc from hook to resolution.`,
     });
 
     // 2. The Tight Cut (Focus heavily on climax and payoff)
-    if (coreDuration > 20) {
+    if (coreDuration > Math.max(20, policy.minSec)) {
+      const tightStart = Math.max(hook_start, climax - Math.min(15, targetSec * 0.5));
       candidates.push({
-        start: Math.max(hook_start, climax - 15),
-        end: resolution,
-        reasoning: 'Tightened cut skipping early context to focus on climax.'
+        start: tightStart,
+        end: clampEnd(Math.min(resolution, tightStart + policy.maxSec)),
+        reasoning: 'Tightened cut skipping early context to focus on climax.',
       });
     }
 
-    // 3. The Contextual Cut (Include 5 seconds before the hook for breathing room)
+    // 3. The Contextual Cut (Include breathing room before hook, bounded by hardMaxSec)
+    const ctxStart = Math.max(0, hook_start - 5);
+    const ctxEnd = clampEnd(Math.min(resolution + 2, ctxStart + hardMaxSec));
     candidates.push({
-      start: Math.max(0, hook_start - 5),
-      end: resolution + 2,
-      reasoning: 'Looser cut providing more context before the hook and after resolution.'
+      start: ctxStart,
+      end: ctxEnd,
+      reasoning: 'Looser cut providing more context before the hook and after resolution.',
     });
 
-    // 4. Platform Specific Cuts (e.g., Short-form extreme crop)
-    if (coreDuration > 60) {
-      // Create a 60-second capped version
+    // 4. Platform-Specific Cut when core exceeds target window
+    if (coreDuration > policy.maxSec) {
       candidates.push({
         start: hook_start,
-        end: hook_start + 60,
-        reasoning: 'Capped 60s version for TikTok/Shorts strict limits.'
+        end: clampEnd(hook_start + Math.min(policy.maxSec, hardMaxSec)),
+        reasoning: `Platform-aligned ${platformCap || contentShape} (${Math.min(policy.maxSec, hardMaxSec)}s) cut.`,
       });
     }
 

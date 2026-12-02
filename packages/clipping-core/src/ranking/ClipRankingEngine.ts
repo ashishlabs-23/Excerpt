@@ -41,15 +41,23 @@ export class ClipRankingEngine {
       const endMs = sc.evaluation.judgeDecision.recommendedBoundaryChanges?.newEndMs ?? c.endMs;
       const durationSec = Math.max(1, (endMs - startMs) / 1000);
 
-      // Algorithmic retention prediction
-      const candidateWords = (c as any).words || [];
+      // Algorithmic retention prediction (normalizes ms or sec word tokens)
+      const candidateWords = Array.isArray(c.words) ? c.words : [];
       const retention = RetentionPredictor.predictRetention({
         durationSec,
-        words: candidateWords.map((w: any) => ({
-          word: w.word || '',
-          start: (w.start || 0) / 1000,
-          end: (w.end || 0) / 1000,
-        })),
+        words: candidateWords.map((w) => {
+          const startSec = typeof w.startMs === 'number'
+            ? w.startMs / 1000
+            : (typeof w.start === 'number' ? (w.start > 1000 && durationSec < 600 ? w.start / 1000 : w.start) : 0);
+          const endSec = typeof w.endMs === 'number'
+            ? w.endMs / 1000
+            : (typeof w.end === 'number' ? (w.end > 1000 && durationSec < 600 ? w.end / 1000 : w.end) : startSec);
+          return {
+            word: w.word || '',
+            start: Math.max(0, startSec),
+            end: Math.max(0, endSec),
+          };
+        }),
         initialHookScore: c.hook ?? 0.75,
       });
 

@@ -4,6 +4,7 @@ import {
   getContentShapeDurationPolicy,
   CONTENT_SHAPE_DURATION_POLICIES,
   StrategyArena,
+  CandidateGenerator,
   createCorrelationId,
 } from '../index';
 import { AuditableEvaluation } from '../evaluation/types';
@@ -124,5 +125,72 @@ describe('Next-Level Clip Pipeline: MMR Ranking, Duration Policies & StrategyAre
     expect(result.winningStrategy.rejectionReasons).toContain('SAFE_FALLBACK_SELECTED');
     expect(result.constrained).toBe(true);
     expect(result.rankedStrategies.every(strategy => !strategy.passedSafetyGate)).toBe(true);
+  });
+
+  test('CandidateGenerator honors contentShape duration policies and platform caps', () => {
+    const generator = new CandidateGenerator();
+    const story = {
+      id: 'story-long',
+      title: 'Long Story Arc',
+      type: 'reveal' as const,
+      confidence: 0.9,
+      context_required: true,
+      boundaries: {
+        hook_start: 10,
+        climax: 90,
+        resolution: 150,
+      },
+      inferred_emotions: ['curiosity'],
+      candidate_ranges: [],
+      scores: {
+        hook: 0.85,
+        context: 0.8,
+        emotion: 0.8,
+        curiosity: 0.85,
+        resolution: 0.8,
+        visual: 0.7,
+        audio: 0.7,
+        retention: 0.85,
+        shareability: 0.8,
+      },
+      eventIds: ['ev-1'],
+    };
+
+    const shortsStory = generator.generateCandidates(story, {
+      contentShape: 'story',
+      platformCap: 'shorts_180',
+      sourceDurationSec: 200,
+    });
+    const shortsCore = shortsStory.candidate_ranges[0];
+    expect(shortsCore.end - shortsCore.start).toBeGreaterThan(60);
+    expect(shortsCore.end - shortsCore.start).toBeLessThanOrEqual(180);
+    expect(shortsCore.end).toBeLessThanOrEqual(200);
+
+    const tiktokStory = generator.generateCandidates(story, {
+      contentShape: 'story',
+      platformCap: 'tiktok_60',
+      sourceDurationSec: 200,
+    });
+    const tiktokCore = tiktokStory.candidate_ranges[0];
+    expect(tiktokCore.end - tiktokCore.start).toBeLessThanOrEqual(60);
+  });
+
+  test('ClipRankingEngine consumes typed ClipCandidate.words for retention prediction', () => {
+    const evalItem = makeEval('typed-words', 0, 35_000, 0.9, 'Wait until you hear how this happened.');
+    evalItem.candidate.words = [
+      { word: 'Wait', startMs: 0, endMs: 400 },
+      { word: 'until', startMs: 400, endMs: 900 },
+      { word: 'you', startMs: 900, endMs: 1200 },
+      { word: 'hear', startMs: 1200, endMs: 1700 },
+      { word: 'how', startMs: 1700, endMs: 2100 },
+      { word: 'this', startMs: 2100, endMs: 2500 },
+      { word: 'happened.', startMs: 2500, endMs: 3200 },
+    ];
+
+    const plan = ClipRankingEngine.rank([evalItem], STANDARD_PROFILE, 1);
+    expect(plan.renderJobs).toHaveLength(1);
+    expect(typeof plan.renderJobs[0].viralityIndex).toBe('number');
+    expect(typeof plan.renderJobs[0].hookDropoff3sPct).toBe('number');
+    expect(plan.renderJobs[0].hookDropoff3sPct).toBeGreaterThanOrEqual(0);
   });
 });

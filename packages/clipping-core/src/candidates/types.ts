@@ -19,6 +19,16 @@ export interface ScoredSegment {
   totalScore: number;
 }
 
+export interface CandidateWordToken {
+  word: string;
+  /** Millisecond timestamps (preferred canonical unit) */
+  startMs?: number;
+  endMs?: number;
+  /** Second timestamps (legacy compatibility; ignored if startMs/endMs present) */
+  start?: number;
+  end?: number;
+}
+
 export interface ClipCandidate {
   candidateId: string;
   startMs: number;
@@ -35,6 +45,8 @@ export interface ClipCandidate {
   
   confidence: number;
   evidence: string[]; // text/transcript fragments used as evidence
+  words?: CandidateWordToken[];
+  text?: string;
   boundaryHints: { // precise crop hints
     start: string;
     end: string;
