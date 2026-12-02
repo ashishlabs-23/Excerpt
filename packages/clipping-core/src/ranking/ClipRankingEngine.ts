@@ -25,29 +25,12 @@ export class ClipRankingEngine {
         compositeScore: this.calculateCompositeScore(e, profile)
       }));
 
-    // 2. Apply Diversity Penalties (Temporal spacing)
-    // Sort descending by initial score to penalize lower-scoring nearby clips
-    scoredCandidates.sort((a, b) => b.compositeScore - a.compositeScore);
-    scoredCandidates = this.applyDiversityPenalties(scoredCandidates, profile);
+    // 2. Deterministic Greedy Maximal Marginal Relevance (MMR)
+    // Balances candidate quality against interval IoU, transcript-token overlap, and temporal proximity.
+    const selected = this.selectWithMMR(scoredCandidates, profile, requestedClips);
 
-    // 3. Final Deterministic Tie-Break Sort
-    scoredCandidates.sort((a, b) => {
-      const epsilon = 1e-6;
-      const scoreDiff = b.compositeScore - a.compositeScore;
-      
-      // If scores are distinct, use score
-      if (Math.abs(scoreDiff) > epsilon) return scoreDiff;
-
-      // Tie-Break 1: Higher confidence wins
-      const confDiff = b.evaluation.judgeDecision.confidence - a.evaluation.judgeDecision.confidence;
-      if (Math.abs(confDiff) > epsilon) return confDiff;
-
-      // Tie-Break 2: Earlier timestamp wins (ascending)
-      return a.evaluation.candidate.startMs - b.evaluation.candidate.startMs;
-    });
-
-    // 4. Truncate to requested amount (Invariant 10)
-    const finalSelection = scoredCandidates.slice(0, requestedClips);
+    // 3. Final selection already ordered by greedy MMR
+    const finalSelection = selected;
 
     // 5. Construct RenderPlan
     const renderJobs: RenderJob[] = finalSelection.map(sc => {
@@ -110,21 +93,132 @@ export class ClipRankingEngine {
     );
   }
 
-  private static applyDiversityPenalties(candidates: ScoredCandidate[], profile: RankingProfile): ScoredCandidate[] {
-    const penalized = [...candidates];
-    
-    for (let i = 0; i < penalized.length; i++) {
-      for (let j = 0; j < i; j++) {
-        const c1 = penalized[i].evaluation.candidate;
-        const c2 = penalized[j].evaluation.candidate;
-        
-        // If start times are within 30 seconds of each other, heavily penalize the lower-ranked one
-        if (Math.abs(c1.startMs - c2.startMs) < 30000) {
-          penalized[i].compositeScore *= (1.0 - profile.diversity.timeDiversityPenalty);
-        }
+  private static compareDeterministic(a: ScoredCandidate, b: ScoredCandidate): number {
+    const epsilon = 1e-6;
+    const scoreDiff = b.compositeScore - a.compositeScore;
+    if (Math.abs(scoreDiff) > epsilon) return scoreDiff;
+
+    const confDiff = b.evaluation.judgeDecision.confidence - a.evaluation.judgeDecision.confidence;
+    if (Math.abs(confDiff) > epsilon) return confDiff;
+
+    return a.evaluation.candidate.startMs - b.evaluation.candidate.startMs;
+  }
+
+  private static computeIntervalIoU(
+    aStart: number,
+    aEnd: number,
+    bStart: number,
+    bEnd: number
+  ): number {
+    const interStart = Math.max(aStart, bStart);
+    const interEnd = Math.min(aEnd, bEnd);
+    const intersection = Math.max(0, interEnd - interStart);
+    if (intersection <= 0) return 0;
+    const union = Math.max(1, Math.max(aEnd, bEnd) - Math.min(aStart, bStart));
+    return intersection / union;
+  }
+
+  private static extractTokenSet(candidate: any): Set<string> {
+    const words = Array.isArray(candidate?.words) ? candidate.words : [];
+    const tokens = new Set<string>();
+    for (const w of words) {
+      const clean = String(w?.word || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (clean.length >= 2) tokens.add(clean);
+    }
+    if (tokens.size === 0 && typeof candidate?.text === 'string') {
+      for (const raw of candidate.text.split(/\s+/)) {
+        const clean = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (clean.length >= 2) tokens.add(clean);
       }
     }
-    
-    return penalized;
+    return tokens;
+  }
+
+  private static computeTokenJaccard(aTokens: Set<string>, bTokens: Set<string>): number {
+    if (aTokens.size === 0 || bTokens.size === 0) return 0;
+    let intersection = 0;
+    for (const t of aTokens) {
+      if (bTokens.has(t)) intersection++;
+    }
+    const union = aTokens.size + bTokens.size - intersection;
+    return union > 0 ? intersection / union : 0;
+  }
+
+  private static selectWithMMR(
+    candidates: ScoredCandidate[],
+    profile: RankingProfile,
+    requestedClips: number
+  ): ScoredCandidate[] {
+    if (candidates.length === 0 || requestedClips <= 0) return [];
+
+    const pool = [...candidates].sort((a, b) => this.compareDeterministic(a, b));
+    const tokenCache = new Map<string, Set<string>>();
+    for (const item of pool) {
+      tokenCache.set(item.evaluation.candidateId, this.extractTokenSet(item.evaluation.candidate));
+    }
+
+    const selected: ScoredCandidate[] = [];
+    const remaining = [...pool];
+    const timePenalty = profile.diversity?.timeDiversityPenalty ?? 0.3;
+    const topicPenalty = profile.diversity?.topicDiversityPenalty ?? 0.3;
+
+    while (selected.length < requestedClips && remaining.length > 0) {
+      if (selected.length === 0) {
+        selected.push(remaining.shift()!);
+        continue;
+      }
+
+      let bestIdx = 0;
+      let bestMmrScore = -Infinity;
+      let bestItem: ScoredCandidate | null = null;
+
+      for (let i = 0; i < remaining.length; i++) {
+        const cand = remaining[i];
+        const c1 = cand.evaluation.candidate;
+        const c1Tokens = tokenCache.get(cand.evaluation.candidateId)!;
+
+        let maxPenaltyFactor = 0;
+        for (const chosen of selected) {
+          const c2 = chosen.evaluation.candidate;
+          const iou = this.computeIntervalIoU(c1.startMs, c1.endMs, c2.startMs, c2.endMs);
+          const tokenSim = this.computeTokenJaccard(
+            c1Tokens,
+            tokenCache.get(chosen.evaluation.candidateId)!
+          );
+          const nearStart = Math.abs(c1.startMs - c2.startMs) < 30000 ? 1 : 0;
+
+          const temporalSim = Math.max(iou, nearStart * 0.5);
+          const combinedPenalty = Math.min(
+            0.95,
+            temporalSim * timePenalty + tokenSim * topicPenalty
+          );
+          if (combinedPenalty > maxPenaltyFactor) {
+            maxPenaltyFactor = combinedPenalty;
+          }
+        }
+
+        const mmrScore = cand.compositeScore * (1.0 - maxPenaltyFactor);
+        const candidateWithMmr: ScoredCandidate = {
+          ...cand,
+          compositeScore: mmrScore,
+        };
+
+        if (
+          mmrScore > bestMmrScore + 1e-6 ||
+          (Math.abs(mmrScore - bestMmrScore) <= 1e-6 &&
+            bestItem &&
+            this.compareDeterministic(candidateWithMmr, bestItem) < 0)
+        ) {
+          bestMmrScore = mmrScore;
+          bestIdx = i;
+          bestItem = candidateWithMmr;
+        }
+      }
+
+      selected.push(bestItem || remaining[bestIdx]);
+      remaining.splice(bestIdx, 1);
+    }
+
+    return selected;
   }
 }

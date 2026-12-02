@@ -41,6 +41,7 @@ export * from './director/types';
 export * from './director/SmartReframeEngine';
 export * from './director/AutoFlipKinematicEngine';
 export * from './director/ConversationalPingPongDirector';
+export * from './director/StrategyArena';
 export * from './director/ComputeCeiling';
 export * from './director/DirectorProfiles';
 export * from './director/ContextualDirectorEngine';

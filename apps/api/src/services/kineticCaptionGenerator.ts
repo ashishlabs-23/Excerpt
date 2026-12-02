@@ -327,11 +327,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 const clampedEndVal = clipDurationSec ? Math.min(clipDurationSec, rawClampedEnd) : rawClampedEnd;
                 const endASS = this.formatTime(clampedEndVal);
                 
-                // Active word has kinetic scale effect and emoji injection
+                // Active word has kinetic scale effect. Keep rendered captions
+                // typography-only; emoji glyph support varies by FFmpeg/libass
+                // font installation and can cause missing-box artifacts.
                 const phraseText = phrase.words.map((w, idx) => {
                     const cleanWord = w.word.toUpperCase();
-                    const emoji = this.getEmojiForWord(w.word);
-                    const formatted = emoji ? `${cleanWord} ${emoji}` : cleanWord;
+                    const formatted = cleanWord;
                     
                     if (idx === activeIdx) {
                         const rawClean = w.word.toLowerCase().replace(/[^a-z0-9$%]/g, '');

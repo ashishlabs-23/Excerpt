@@ -261,3 +261,70 @@ export const DURATION_PROFILE_TARGETS = {
   hookTargetSec: 22,
   storyTargetSec: 55,
 } as const;
+
+export type ContentShape = 'insight' | 'story' | 'tutorial' | 'debate' | 'sports_highlight';
+export type PlatformDurationCap = 'tiktok_60' | 'reels_90' | 'shorts_180' | 'landscape_long';
+
+export const PLATFORM_DURATION_CAPS_SEC: Record<PlatformDurationCap, number> = {
+  tiktok_60: 60,
+  reels_90: 90,
+  shorts_180: 180,
+  landscape_long: 300,
+};
+
+export const CONTENT_SHAPE_DURATION_POLICIES: Record<ContentShape, ClipDurationPolicy> = {
+  insight: {
+    minSec: 15,
+    targetSec: 25,
+    maxSec: 45,
+    hardMaxSec: 60,
+    toleranceSec: 4,
+    priority: 'hook',
+  },
+  story: {
+    minSec: 30,
+    targetSec: 55,
+    maxSec: 90,
+    hardMaxSec: 180,
+    toleranceSec: 6,
+    priority: 'story',
+  },
+  tutorial: {
+    minSec: 25,
+    targetSec: 48,
+    maxSec: 90,
+    hardMaxSec: 180,
+    toleranceSec: 5,
+    priority: 'insight',
+  },
+  debate: {
+    minSec: 20,
+    targetSec: 42,
+    maxSec: 75,
+    hardMaxSec: 120,
+    toleranceSec: 5,
+    priority: 'insight',
+  },
+  sports_highlight: {
+    minSec: 12,
+    targetSec: 28,
+    maxSec: 55,
+    hardMaxSec: 90,
+    toleranceSec: 4,
+    priority: 'hook',
+  },
+};
+
+export function getContentShapeDurationPolicy(
+  shape: ContentShape,
+  platformCap?: PlatformDurationCap
+): ClipDurationPolicy {
+  const base = CONTENT_SHAPE_DURATION_POLICIES[shape] ?? CONTENT_SHAPE_DURATION_POLICIES.insight;
+  if (!platformCap) return { ...base };
+  const capSec = PLATFORM_DURATION_CAPS_SEC[platformCap];
+  return {
+    ...base,
+    maxSec: Math.min(base.maxSec, capSec),
+    hardMaxSec: Math.min(base.hardMaxSec ?? base.maxSec, capSec),
+  };
+}
