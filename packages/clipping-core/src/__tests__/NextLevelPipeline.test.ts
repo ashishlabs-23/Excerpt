@@ -98,4 +98,31 @@ describe('Next-Level Clip Pipeline: MMR Ranking, Duration Policies & StrategyAre
     expect(result.constrained).toBe(true);
     expect(result.rankedStrategies[1].rejectionReasons[0]).toContain('HEADROOM_RISK');
   });
+
+  it('never returns an unsafe winner when every candidate fails the safety gate', () => {
+    const result = StrategyArena.evaluateStrategies('1080-1920', [
+      {
+        id: 'active_speaker_track',
+        subjectCoverage: 0.40,
+        headroomSafety: 0.40,
+        captionCollisionFree: 0.40,
+        motionSmoothness: 0.90,
+        continuityScore: 0.90,
+      },
+      {
+        id: 'split_stack',
+        subjectCoverage: 0.60,
+        headroomSafety: 0.60,
+        captionCollisionFree: 0.60,
+        motionSmoothness: 0.90,
+        continuityScore: 0.90,
+      },
+    ]);
+
+    expect(result.winningStrategy.id).toBe('fit_letterbox');
+    expect(result.winningStrategy.passedSafetyGate).toBe(true);
+    expect(result.winningStrategy.rejectionReasons).toContain('SAFE_FALLBACK_SELECTED');
+    expect(result.constrained).toBe(true);
+    expect(result.rankedStrategies.every(strategy => !strategy.passedSafetyGate)).toBe(true);
+  });
 });

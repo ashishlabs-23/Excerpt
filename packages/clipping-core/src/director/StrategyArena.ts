@@ -1,4 +1,4 @@
-import { FormatProfileId } from '../contracts/RenderPlan';
+import { FormatProfileId, getFormatProfile } from '../contracts/RenderPlan';
 
 export type FramingStrategyId =
   | 'hold'
@@ -84,14 +84,19 @@ export class StrategyArena {
       return b.weightedScore - a.weightedScore;
     });
 
-    const hasSafeWinner = scored.some((s) => s.passedSafetyGate);
-    const winningStrategy = scored[0] ?? {
-      id: 'fit_letterbox',
+    const safeWinner = scored.find((s) => s.passedSafetyGate);
+    const fallbackId: FramingStrategyId = getFormatProfile(formatProfile).fallbackCropMode === 'fit_blur'
+      ? 'ambient_blur'
+      : getFormatProfile(formatProfile).fallbackCropMode === 'fit_letterbox'
+        ? 'fit_letterbox'
+        : 'hold';
+    const fallback: StrategyScoreBreakdown = {
+      id: fallbackId,
       weightedScore: 0.75,
       passedSafetyGate: true,
-      rejectionReasons: [],
+      rejectionReasons: ['SAFE_FALLBACK_SELECTED'],
       metrics: {
-        id: 'fit_letterbox',
+        id: fallbackId,
         subjectCoverage: 1,
         headroomSafety: 1,
         captionCollisionFree: 1,
@@ -99,12 +104,13 @@ export class StrategyArena {
         continuityScore: 1,
       },
     };
+    const winningStrategy = safeWinner ?? fallback;
 
     return {
       formatProfile,
       winningStrategy,
       rankedStrategies: scored,
-      constrained: !hasSafeWinner || winningStrategy.id === 'fit_letterbox' || winningStrategy.id === 'ambient_blur',
+      constrained: !safeWinner || winningStrategy.id === 'fit_letterbox' || winningStrategy.id === 'ambient_blur',
     };
   }
 }
