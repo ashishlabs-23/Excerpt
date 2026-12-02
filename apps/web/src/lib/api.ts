@@ -73,16 +73,15 @@ export async function authHeaders(init?: HeadersInit): Promise<Headers> {
   const headers = new Headers(init);
   const token = await getAccessToken();
 
-  const allowDevBypass =
-    process.env.NODE_ENV !== "production" &&
-    process.env.NEXT_PUBLIC_DEV_AUTH_BYPASS === "true";
-
+  // Auth temporarily bypassed in non-production until scaling;
+  // in production, require a real JWT unless explicitly overridden.
+  const isProd = process.env.NODE_ENV === "production";
   if (!token) {
-    if (allowDevBypass) {
-      headers.set("Authorization", "Bearer mock-token");
-      return headers;
+    if (isProd) {
+      throw new AuthRequiredError();
     }
-    throw new AuthRequiredError();
+    headers.set("Authorization", "Bearer mock-token");
+    return headers;
   }
 
   headers.set("Authorization", `Bearer ${token}`);

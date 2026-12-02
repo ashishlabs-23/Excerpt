@@ -33,8 +33,21 @@ export class SmartReframeEngine {
     
     const keyframes: CameraKeyframe[] = [];
 
-    // Filter frames to match the sampling rate
-    const sampled = frames.filter(f => f.timestampMs % stepMs === 0 || f === frames[frames.length - 1]);
+    // Sample frames using step-bucket progression (safe for fractional stepMs like 1000/3 = 333.33ms)
+    const sampled: PerceptionFrame[] = [];
+    if (frames.length > 0) {
+      let nextSampleMs = frames[0].timestampMs;
+      for (let i = 0; i < frames.length; i++) {
+        const f = frames[i];
+        const isLast = i === frames.length - 1;
+        if (f.timestampMs >= nextSampleMs - 1e-6 || isLast) {
+          sampled.push(f);
+          while (nextSampleMs <= f.timestampMs + 1e-6) {
+            nextSampleMs += stepMs;
+          }
+        }
+      }
+    }
 
     const context: HysteresisState = {
       currentSpeakerId: null,
