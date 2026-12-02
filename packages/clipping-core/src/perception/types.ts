@@ -54,6 +54,11 @@ export interface PerceptionBuildConfig {
   [key: string]: any;
 }
 
+export interface SignalAvailability {
+  available: boolean;
+  reason?: string;
+}
+
 export interface ExtractorManifest {
   ffmpegVersion: string;
   transcriptionProvider: string;
@@ -62,6 +67,13 @@ export interface ExtractorManifest {
   audioSampleRateHz: number;
   sceneThreshold: number;
   config: PerceptionBuildConfig;
+  availability?: {
+    sourceProbe: SignalAvailability;
+    transcript: SignalAvailability;
+    audio: SignalAvailability;
+    scenes: SignalAvailability;
+    speakers: SignalAvailability;
+  };
   [key: string]: any;
 }
 

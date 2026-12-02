@@ -207,5 +207,65 @@ describe('SmartReframeEngine Multi-Layout & Director AI', () => {
       expect(sportsProfile.weights.motion).toBeGreaterThanOrEqual(0.35);
     });
   });
+
+  describe('Fractional Frame Sampling Regression (3 Hz & 7 Hz)', () => {
+    it('preserves first, intermediate, and final frames at 3 Hz (stepMs = 333.333...ms) without modulo drops', () => {
+      // 40s video triggers 3 Hz in ComputeCeiling.calculateSamplingRate (30s..180s -> 3 Hz)
+      const artifact3Hz: MediaArtifact = { ...sampleArtifact, durationMs: 40000 };
+      const frames: PerceptionFrame[] = [];
+      for (let t = 0; t <= 10000; t += 100) {
+        frames.push(createMockFrame(t, [{ x: 400 + (t % 50), y: 200, w: 200, h: 200 }]));
+      }
+
+      const plan = SmartReframeEngine.generatePlan(artifact3Hz, frames, {
+        targetAspectRatio: 9 / 16,
+        maxVelocityPxPerSec: 500,
+        jitterThresholdPx: 10,
+        headroomPaddingRatio: 0.25,
+        preferredLayout: 'single_speaker',
+      });
+
+      // Must include first, final, and ~30 intermediate samples (not just 3 modulo multiples of 1000!)
+      expect(plan.keyframes.length).toBeGreaterThanOrEqual(25);
+      expect(plan.keyframes.length).toBeLessThanOrEqual(frames.length);
+      expect(plan.keyframes[0].timestampMs).toBe(0);
+      expect(plan.keyframes[plan.keyframes.length - 1].timestampMs).toBe(10000);
+
+      for (let i = 1; i < plan.keyframes.length; i++) {
+        expect(plan.keyframes[i].timestampMs).toBeGreaterThan(plan.keyframes[i - 1].timestampMs);
+      }
+    });
+
+    it('preserves monotonic non-duplicate samples at 7 Hz when frames arrive at non-divisor timestamps', () => {
+      // 10s video triggers >= 5 Hz (non-integer stepMs = 200ms); test non-divisor 33ms frame cadence
+      const artifactShort: MediaArtifact = { ...sampleArtifact, durationMs: 10000 };
+      const frames: PerceptionFrame[] = [];
+      for (let i = 0; i <= 90; i++) {
+        frames.push(createMockFrame(Math.round(i * 33.333), [{ x: 500, y: 200, w: 200, h: 200 }]));
+      }
+
+      const plan = SmartReframeEngine.generatePlan(artifactShort, frames, {
+        targetAspectRatio: 9 / 16,
+        maxVelocityPxPerSec: 500,
+        jitterThresholdPx: 10,
+        headroomPaddingRatio: 0.25,
+        preferredLayout: 'single_speaker',
+      });
+
+      expect(plan.keyframes.length).toBeGreaterThanOrEqual(10);
+      expect(plan.keyframes[0].timestampMs).toBe(frames[0].timestampMs);
+      expect(plan.keyframes[plan.keyframes.length - 1].timestampMs).toBe(frames[frames.length - 1].timestampMs);
+
+      const seen = new Set<number>();
+      for (let i = 0; i < plan.keyframes.length; i++) {
+        const ts = plan.keyframes[i].timestampMs;
+        expect(seen.has(ts)).toBe(false);
+        seen.add(ts);
+        if (i > 0) {
+          expect(ts).toBeGreaterThan(plan.keyframes[i - 1].timestampMs);
+        }
+      }
+    });
+  });
 });
 

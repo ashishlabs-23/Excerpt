@@ -83,6 +83,10 @@ import { boundaryPolicyLoader } from '../services/intelligence/BoundaryPolicyLoa
 import { IntelligenceOrchestrator, OrchestrationContext } from '../services/nexus/IntelligenceOrchestrator';
 import { classifyPipelineError } from '../utils/errorClassifier';
 import { bRollDetector } from '../services/intelligence/BRollDetector';
+import {
+  buildCanonicalPerceptionSnapshot,
+  runV2DetectorsConcurrently,
+} from '../services/intelligence/PerceptionMapper';
 
 import {
   createRenderPlan,
@@ -942,24 +946,43 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
       } else {
         console.log(`[Worker]: Category is '${pipelineContext.category.category}'. Initiating V2 Multi-Modal event detection pipeline...`);
         try {
-          // 1. Crowd excitement timeline
-          await crowdExcitementEngine.generateTimeline(inputPath, pipelineContext);
-          // 2. Commentary emotions
-          const cePromise = process.env.EXCERPT_NEXUS_COMMENTARY_EMOTION === 'true' 
-            ? commentaryEmotionEngine.analyze(inputPath, pipelineContext)
-            : Promise.resolve({});
-          
-          // 3. Replay detector
-          await replayDetector.detect(inputPath, pipelineContext);
-          
-          // 4. Celebration detector (pose based)
-          const celEvents = await celebrationDetector.detect(inputPath, pipelineContext);
-          
-          // 5. Run main Event Engine
+          // 1-4. Run independent V2 detectors concurrently with bounded concurrency (max 3),
+          // ensuring commentaryEmotion is awaited before downstream consumers read pipelineContext.
+          const orchestration = await runV2DetectorsConcurrently(
+            [
+              {
+                name: 'crowdExcitement',
+                run: () => crowdExcitementEngine.generateTimeline(inputPath, pipelineContext),
+              },
+              {
+                name: 'commentaryEmotion',
+                run: () =>
+                  process.env.EXCERPT_NEXUS_COMMENTARY_EMOTION === 'true'
+                    ? commentaryEmotionEngine.analyze(inputPath, pipelineContext)
+                    : Promise.resolve({ skipped: true }),
+              },
+              {
+                name: 'replay',
+                run: () => replayDetector.detect(inputPath, pipelineContext),
+              },
+              {
+                name: 'celebration',
+                run: () => celebrationDetector.detect(inputPath, pipelineContext),
+              },
+            ],
+            3
+          );
+
+          debugData.stages.stage_2_detectors = orchestration;
+          const celEvents = orchestration.results.celebration?.status === 'fulfilled'
+            ? orchestration.results.celebration.value
+            : [];
+
+          // 5. Run main Event Engine (after independent detectors are awaited)
           const detectedEvents = await eventEngine.detect(inputPath, pipelineContext);
-          
+
           // Merge pose celebrations into events
-          if (celEvents && celEvents.length > 0) {
+          if (Array.isArray(celEvents) && celEvents.length > 0) {
             pipelineContext.events = [...pipelineContext.events, ...celEvents];
             // Sort chronologically
             pipelineContext.events.sort((a, b) => a.start - b.start);
@@ -1141,46 +1164,17 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
 
       const semanticUnits = SemanticUnitTokenizer.tokenize(words as any, segments, { minSentenceBreakMs: profile.sentenceBreakPauseMs });
 
-      // Construct PerceptionSnapshot from VideoIntelligenceGraph & AudioEvents
+      // Construct authoritative PerceptionSnapshot from real MediaProbe metadata, VIG & AudioEvents
       const vigGraph = pipelineContext.vig;
-      perceptionSnapshot = {
-        schemaVersion: '1.0',
+      perceptionSnapshot = buildCanonicalPerceptionSnapshot({
         cacheKey: videoHash || jobId,
-        source: {
-          hash: videoHash || '',
-          durationSec: sourceDuration,
-          width: 1920,
-          height: 1080,
-          fps: 30,
-          audioChannels: 2,
-        },
-        transcript: {
-          fullText: transcriptionText,
-          segments: segments.map((s: any) => ({ text: s.text, start: s.start, end: s.end, speaker: s.speaker || 'unknown' })),
-          words: (words || []).map((w: any) => ({ word: w.word, start: w.start, end: w.end, confidence: w.confidence })),
-        },
-        audio: {
-          sampleIntervalSec: 1.0,
-          energySummary: (vigGraph?.audio || []).map((a: any) => a.energy),
-          meanVolumeDb: -20,
-          maxVolumeDb: -1,
-          events: (vigGraph?.audioEvents || []).map((e: any) => ({
-            type: e.type,
-            startSec: e.startSec,
-            endSec: e.endSec,
-            value: e.value ?? -35,
-          })),
-        },
-        scenes: {
-          events: [],
-        },
-        speakers: {
-          tracks: [],
-          faceProminenceScore: 80,
-        },
-        extractors: {} as any,
-        createdAt: new Date().toISOString(),
-      };
+        sourceHash: videoHash || '',
+        mediaArtifact,
+        vigGraph,
+        transcriptionText,
+        segments,
+        words: words || [],
+      });
 
       console.log(`[Worker]: Evaluating ${clips.length} clips with EditorialPlanEvaluator, BoundaryPlanner & SceneCutSnapper...`);
       const evaluatedClips = await Promise.all(clips.map(async (clip) => {
