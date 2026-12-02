@@ -66,16 +66,16 @@ export class FaceCollisionAvoidance {
 
     // Ensure normalized face coordinates (x <= 1.0, y <= 1.0) are scaled to canvas dimensions
     const scaledBoxes: BoundingBox[] = faceBoxes.map(box => {
-      const isXNorm = box.x > 0 && box.x <= 1.0;
-      const isYNorm = box.y > 0 && box.y <= 1.0;
+      const isXNorm = box.x >= 0 && box.x <= 1.0;
+      const isYNorm = box.y >= 0 && box.y <= 1.0;
       const isWNorm = box.width > 0 && box.width <= 1.0;
       const isHNorm = box.height > 0 && box.height <= 1.0;
 
       return {
-        x: isXNorm ? box.x * W : box.x,
-        y: isYNorm ? box.y * H : box.y,
-        width: isWNorm ? box.width * W : box.width,
-        height: isHNorm ? box.height * H : box.height,
+        x: Math.max(0, Math.min(W, isXNorm ? box.x * W : box.x)),
+        y: Math.max(0, Math.min(H, isYNorm ? box.y * H : box.y)),
+        width: Math.max(0, Math.min(W, isWNorm ? box.width * W : box.width)),
+        height: Math.max(0, Math.min(H, isHNorm ? box.height * H : box.height)),
       };
     });
 

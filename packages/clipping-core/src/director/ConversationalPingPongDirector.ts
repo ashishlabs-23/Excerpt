@@ -23,6 +23,7 @@ export interface SpeakerSpatialTrack {
   speakerId: string;
   timestampMs: number;
   bbox: BoundingBox;
+  confidence?: number;
 }
 
 export type DirectorLayoutType = 'MONOLOGUE_PUNCH_IN' | 'SPLIT_SCREEN_STACK' | 'WIDE_ESTABLISHING';
@@ -356,8 +357,11 @@ export class ConversationalPingPongDirector {
       const clampedStackWidth = Math.min(stackHalfWidth, sourceWidth);
       const maxStartX = Math.max(0, sourceWidth - clampedStackWidth);
 
-      const pTrack = relevantTracks.find(t => t.speakerId === segment.primarySpeakerId) || relevantTracks[0];
-      const sTrack = relevantTracks.find(t => t.speakerId === segment.secondarySpeakerId) || relevantTracks[relevantTracks.length - 1];
+      const pTrack = this.selectRepresentativeTrack(relevantTracks, segment.primarySpeakerId, segment);
+      const secondaryPool = segment.secondarySpeakerId
+        ? relevantTracks
+        : relevantTracks.filter(track => track.speakerId !== segment.primarySpeakerId);
+      const sTrack = this.selectRepresentativeTrack(secondaryPool, segment.secondarySpeakerId, segment);
 
       const pCenterX = pTrack ? (pTrack.bbox.x + pTrack.bbox.width / 2) : (sourceWidth * 0.30);
       const sCenterX = sTrack ? (sTrack.bbox.x + sTrack.bbox.width / 2) : (sourceWidth * 0.70);
@@ -382,7 +386,7 @@ export class ConversationalPingPongDirector {
     }
 
     // Monologue Punch-In / Single Speaker
-    const speakerTrack = relevantTracks.find(t => t.speakerId === segment.primarySpeakerId);
+    const speakerTrack = this.selectRepresentativeTrack(relevantTracks, segment.primarySpeakerId, segment);
     const centerX = speakerTrack
       ? (speakerTrack.bbox.x + speakerTrack.bbox.width / 2)
       : (sourceWidth * 0.5);
@@ -397,6 +401,45 @@ export class ConversationalPingPongDirector {
         width: cropW,
         height: cropH,
       },
+    };
+  }
+
+  /** Select a stable track rather than the first frame in a segment. */
+  private static selectRepresentativeTrack(
+    tracks: SpeakerSpatialTrack[],
+    speakerId: string | undefined,
+    segment: { startMs: number; endMs: number }
+  ): SpeakerSpatialTrack | undefined {
+    const candidates = speakerId
+      ? tracks.filter(track => track.speakerId === speakerId)
+      : tracks;
+    if (candidates.length === 0) return undefined;
+
+    const midpoint = (segment.startMs + segment.endMs) / 2;
+    const ranked = candidates.map(track => ({
+      track,
+      score: (track.confidence ?? 1) * 2
+        - Math.abs(track.timestampMs - midpoint) / Math.max(1, segment.endMs - segment.startMs),
+    })).sort((a, b) => b.score - a.score);
+
+    // Median-like temporal aggregation: average the best confident samples so
+    // a detector glitch at the segment boundary cannot move the crop.
+    const selected = ranked.slice(0, Math.max(1, Math.min(5, ranked.length)));
+    const weightTotal = selected.reduce((sum, item) => sum + (item.track.confidence ?? 1), 0) || 1;
+    const aggregate = selected.reduce((acc, item) => {
+      const weight = (item.track.confidence ?? 1) / weightTotal;
+      acc.x += item.track.bbox.x * weight;
+      acc.y += item.track.bbox.y * weight;
+      acc.width += item.track.bbox.width * weight;
+      acc.height += item.track.bbox.height * weight;
+      return acc;
+    }, { x: 0, y: 0, width: 0, height: 0 });
+
+    return {
+      speakerId: speakerId || selected[0].track.speakerId,
+      timestampMs: Math.round(midpoint),
+      bbox: aggregate,
+      confidence: Math.max(...selected.map(item => item.track.confidence ?? 1)),
     };
   }
 }

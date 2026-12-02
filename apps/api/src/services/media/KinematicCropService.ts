@@ -22,6 +22,10 @@ export interface FaceDataPoint {
   y: number;
   w: number;
   h: number;
+  id?: string;
+  confidence?: number;
+  mar?: number;
+  isSpeaking?: boolean;
 }
 
 export interface KinematicTrajectoryResult {
@@ -60,7 +64,10 @@ export class KinematicCropService {
             width: fd.w,
             height: fd.h,
           },
-          confidence: 0.9,
+          id: fd.id,
+          confidence: Math.max(0, Math.min(1, fd.confidence ?? 0.9)),
+          mar: Math.max(0, fd.mar ?? 0),
+          isSpeaking: fd.isSpeaking,
         },
       ],
     }));
@@ -92,8 +99,10 @@ export class KinematicCropService {
     const { keyframes } = result;
 
     if (keyframes.length === 0) {
-      // No trajectory data — static center crop
-      return `crop=${targetW}:${targetH}:0:0`;
+      // No trajectory data — retain the whole source. This is always a valid
+      // crop, including portrait, landscape, SD, and 4K inputs; the render
+      // scale stage is responsible for producing targetW x targetH.
+      return 'crop=iw:ih:0:0';
     }
 
     if (keyframes.length === 1) {

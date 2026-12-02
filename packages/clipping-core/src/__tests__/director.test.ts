@@ -2,6 +2,8 @@ import { SmartReframeEngine } from '../director/SmartReframeEngine';
 import { FramingLevel } from '../director/types';
 import { MediaArtifact } from '../ingestion/types';
 import { PerceptionFrame } from '../perception/types';
+import { AutoFlipKinematicEngine } from '../director/AutoFlipKinematicEngine';
+import { ConversationalPingPongDirector } from '../director/ConversationalPingPongDirector';
 
 function createMockFrame(
   timestampMs: number,
@@ -265,6 +267,39 @@ describe('SmartReframeEngine Multi-Layout & Director AI', () => {
           expect(ts).toBeGreaterThan(plan.keyframes[i - 1].timestampMs);
         }
       }
+    });
+  });
+
+  describe('Active speaker and spatial track stability', () => {
+    it('keeps a tracked speaker through a one-frame confidence/layout fluctuation', () => {
+      const plan = AutoFlipKinematicEngine.planReframing([
+        { timestampMs: 0, faces: [
+          { id: 'a', bbox: { x: 250, y: 180, width: 240, height: 240 }, confidence: 0.95, mar: 0.12, isSpeaking: true },
+          { id: 'b', bbox: { x: 1250, y: 180, width: 400, height: 400 }, confidence: 0.99, mar: 0.01, isSpeaking: false },
+        ] },
+        { timestampMs: 500, faces: [
+          { id: 'a', bbox: { x: 280, y: 180, width: 240, height: 240 }, confidence: 0.91, mar: 0.10, isSpeaking: true },
+          { id: 'b', bbox: { x: 1250, y: 180, width: 440, height: 440 }, confidence: 0.99, mar: 0.02, isSpeaking: false },
+        ] },
+      ], 1920, 1080);
+
+      expect(plan.keyframes.map(keyframe => keyframe.targetSubjectId)).toEqual(['a', 'a']);
+    });
+
+    it('uses the stable representative position across a speaker segment', () => {
+      const result = ConversationalPingPongDirector.directConversation(
+        [{ speakerId: 'host', startMs: 0, endMs: 3000, confidence: 0.95 }],
+        [
+          { speakerId: 'host', timestampMs: 100, bbox: { x: 100, y: 100, width: 200, height: 300 }, confidence: 0.6 },
+          { speakerId: 'host', timestampMs: 1400, bbox: { x: 500, y: 100, width: 200, height: 300 }, confidence: 0.95 },
+          { speakerId: 'host', timestampMs: 2900, bbox: { x: 520, y: 100, width: 200, height: 300 }, confidence: 0.9 },
+        ],
+        3000,
+        1920,
+        1080
+      );
+
+      expect(result.cuts[0].primaryCropBox.x).toBeGreaterThan(0);
     });
   });
 });

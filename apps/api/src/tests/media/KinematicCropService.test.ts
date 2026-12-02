@@ -88,13 +88,13 @@ describe('KinematicCropService', () => {
   });
 
   // ─────────────────────────────────────────────────────────────────
-  // 5. Zero face data → valid static center crop
+  // 5. Zero face data → valid full-source fallback crop
   // ─────────────────────────────────────────────────────────────────
-  test('empty face data returns a valid static crop=W:H:0:0', () => {
+  test('empty face data returns a valid full-source crop=iw:ih:0:0', () => {
     const result = service.computeTrajectory([], 1920, 1080, TARGET_W, TARGET_H);
     const filter = service.buildCropFilterFromTrajectory(result, TARGET_W, TARGET_H);
 
-    expect(filter).toBe(`crop=${TARGET_W}:${TARGET_H}:0:0`);
+    expect(filter).toBe('crop=iw:ih:0:0');
   });
 
   // ─────────────────────────────────────────────────────────────────

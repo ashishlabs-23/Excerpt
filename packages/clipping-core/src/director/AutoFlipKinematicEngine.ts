@@ -218,8 +218,10 @@ export class AutoFlipKinematicEngine {
     // Step 2a: Calculate raw ideal target centers for each frame
     const rawTargets: Array<{ timestampMs: number; centerX: number; centerY: number; faceId?: string; faceTop?: number }> = [];
 
+    let previousFaceId: string | undefined;
     for (const frame of shot) {
-      const target = this.calculateIdealTarget(frame, sourceWidth, sourceHeight, config);
+      const target = this.calculateIdealTarget(frame, sourceWidth, sourceHeight, config, previousFaceId);
+      previousFaceId = target.faceId || previousFaceId;
       rawTargets.push({
         timestampMs: frame.timestampMs,
         centerX: target.centerX,
@@ -329,7 +331,8 @@ export class AutoFlipKinematicEngine {
     frame: AutoFlipPerceptionFrame,
     sourceWidth: number,
     sourceHeight: number,
-    _config: AutoFlipConfig
+    _config: AutoFlipConfig,
+    previousFaceId?: string
   ): { centerX: number; centerY: number; faceId?: string; faceTop?: number } {
     if (frame.faces && frame.faces.length > 0) {
       // Prioritize active speaker with mouth motion (MAR), then largest face
@@ -338,9 +341,14 @@ export class AutoFlipKinematicEngine {
 
       for (const face of frame.faces) {
         const area = face.bbox.width * face.bbox.height;
+        // MAR remains dominant (TalkNet invariant); confidence and identity
+        // continuity prevent a single noisy frame from stealing focus.
         const marScore = (face.mar ?? 0) * 3.5;
         const speakingScore = face.isSpeaking ? 5.0 : 0.0;
-        const score = marScore + speakingScore + (area / (sourceWidth * sourceHeight)) * 0.5;
+        const confidenceScore = Math.max(0, Math.min(1, face.confidence || 0)) * 0.75;
+        const continuityScore = face.id && face.id === previousFaceId ? 2.5 : 0;
+        const score = marScore + speakingScore + confidenceScore + continuityScore
+          + (area / (sourceWidth * sourceHeight)) * 0.5;
 
         if (score > bestScore) {
           bestScore = score;
