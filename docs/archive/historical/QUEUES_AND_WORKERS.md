@@ -31,4 +31,4 @@ Excerpt uses a decoupled worker process model:
 2. Job status transitions atomically from `pending` $\to$ `processing`.
 3. Heartbeat timestamp updated every 30 seconds.
 4. On task completion, status transitions to `completed` and child render jobs are dispatched.
-5. On crash or container kill, the un-heartbeated job is released for recovery according to [`docs/contracts/RECOVERY.md`](file:///c:/Projects/Ashishlabs/Excerpt/docs/contracts/RECOVERY.md).
+5. On crash or container kill, the un-heartbeated job is released for recovery according to [`docs/contracts/RECOVERY.md`](../../contracts/RECOVERY.md).

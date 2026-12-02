@@ -61,4 +61,4 @@ This document specifies the authoritative security model, trust boundaries, and 
 
 ## 3. Vulnerability Reporting
 
-For external vulnerability disclosure procedures and supported release versions, refer to [`SECURITY.md`](file:///c:/Projects/Ashishlabs/Excerpt/SECURITY.md) at the repository root.
+For external vulnerability disclosure procedures and supported release versions, refer to [`SECURITY.md`](../../SECURITY.md) at the repository root.

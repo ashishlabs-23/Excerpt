@@ -146,8 +146,9 @@ function getWorkerLaunchTarget(workerKey: string): WorkerLaunchTarget {
   }
 
   // 2. Direct tsx CLI
+  const cacheDir = process.env.EXCERPT_CACHE_DIR;
   const candidateCli = [
-    'C:/Excerpt_Cache/node_modules/tsx/dist/cli.mjs',
+    ...(cacheDir ? [path.join(cacheDir, 'node_modules/tsx/dist/cli.mjs')] : []),
     path.resolve(__dirname, '../node_modules/tsx/dist/cli.mjs'),
     path.resolve(process.cwd(), 'node_modules/tsx/dist/cli.mjs'),
     path.resolve(process.cwd(), 'apps/api/node_modules/tsx/dist/cli.mjs'),
@@ -189,8 +190,9 @@ function spawnWorker(scriptOrWorkerKey: string, label: string): void {
     const target = getWorkerLaunchTarget(scriptOrWorkerKey);
     console.log(`[WorkerManager]: ▶ Starting [${label}] via ${target.isTypeScript ? 'TypeScript (tsx)' : 'Node.js'} -> ${target.scriptPath}`);
 
+    const cacheDir = process.env.EXCERPT_CACHE_DIR;
     const nodePathCandidates = [
-      'C:/Excerpt_Cache/node_modules',
+      ...(cacheDir ? [path.join(cacheDir, 'node_modules')] : []),
       path.resolve(__dirname, '../node_modules'),
       path.resolve(__dirname, '../../node_modules'),
       path.resolve(__dirname, '../../../node_modules'),
@@ -378,6 +380,41 @@ async function bootstrap() {
     const workers = workerRegistry.map(w => ({ running: w.running, stopped: w.stopped }));
     const workersHealthy = workers.length > 0 && workers.every(w => w.running);
 
+    // Real database connectivity probe
+    let databaseStatus: 'connected' | 'local_fallback' | 'degraded' = 'degraded';
+    try {
+      const { DatabaseService } = require('./services/supabaseService');
+      const db = new DatabaseService();
+      const supaUrl = process.env.SUPABASE_URL;
+      const supaKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
+      if (supaUrl && supaKey) {
+        const { error } = await db.getSupabase().from('jobs').select('id', { count: 'exact', head: true }).limit(1);
+        databaseStatus = error ? 'local_fallback' : 'connected';
+      } else {
+        databaseStatus = 'local_fallback';
+      }
+    } catch {
+      databaseStatus = 'local_fallback';
+    }
+
+    // Real storage status probe
+    let storageStatus: 'connected' | 'local_disk' | 'error' = 'local_disk';
+    try {
+      const b2Configured = Boolean(
+        (process.env.B2_KEY_ID || process.env.B2_APPLICATION_KEY_ID) &&
+        process.env.B2_APPLICATION_KEY &&
+        process.env.B2_BUCKET_NAME
+      );
+      if (b2Configured) {
+        storageStatus = 'connected';
+      } else {
+        const tempDir = path.join(process.cwd(), 'temp');
+        storageStatus = fs.existsSync(tempDir) ? 'local_disk' : 'local_disk';
+      }
+    } catch {
+      storageStatus = 'error';
+    }
+
     res.status(200).json({
       environment: process.env.NODE_ENV || 'development',
       branch: process.env.RENDER_GIT_BRANCH || 'master',
@@ -394,9 +431,9 @@ async function bootstrap() {
       },
       health: {
         workers: workersHealthy ? 'healthy' : 'degraded',
-        database: 'connected', // Optimistic for now, assuming pool is up
-        redis: 'connected',
-        storage: 'connected',
+        database: databaseStatus,
+        redis: 'not_configured',
+        storage: storageStatus,
         retention: (() => {
           try {
             const { RetentionService } = require('./services/RetentionService');

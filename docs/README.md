@@ -16,13 +16,13 @@ Welcome to the Excerpt engineering documentation repository. This directory is t
 > **AUTHORITATIVE DOCUMENTATION RULE**  
 > Each topic has **exactly one canonical document**.
 >
-> - **Architecture** $\rightarrow$ [`docs/architecture/`](file:///c:/Projects/Ashishlabs/Excerpt/docs/architecture/) *(How the system is built)*
-> - **Decision** $\rightarrow$ [`docs/adr/`](file:///c:/Projects/Ashishlabs/Excerpt/docs/adr/) *(Why architectural decisions were made)*
-> - **Contract** $\rightarrow$ [`docs/contracts/`](file:///c:/Projects/Ashishlabs/Excerpt/docs/contracts/) *(What each subsystem guarantees)*
-> - **Security** $\rightarrow$ [`docs/security/`](file:///c:/Projects/Ashishlabs/Excerpt/docs/security/) *(What is protected and how)*
-> - **Operations** $\rightarrow$ [`docs/operations/`](file:///c:/Projects/Ashishlabs/Excerpt/docs/operations/) *(How production is run)*
-> - **Testing** $\rightarrow$ [`docs/testing/`](file:///c:/Projects/Ashishlabs/Excerpt/docs/testing/) *(How correctness is proven)*
-> - **Research** $\rightarrow$ [`docs/research/`](file:///c:/Projects/Ashishlabs/Excerpt/docs/research/) *(What was investigated)*
+> - **Architecture** $\rightarrow$ [`docs/architecture/`](./architecture) *(How the system is built)*
+> - **Decision** $\rightarrow$ [`docs/adr/`](./adr) *(Why architectural decisions were made)*
+> - **Contract** $\rightarrow$ [`docs/contracts/`](./contracts) *(What each subsystem guarantees)*
+> - **Security** $\rightarrow$ [`docs/security/`](./security) *(What is protected and how)*
+> - **Operations** $\rightarrow$ [`docs/operations/`](./operations) *(How production is run)*
+> - **Testing** $\rightarrow$ [`docs/testing/`](./testing) *(How correctness is proven)*
+> - **Research** $\rightarrow$ [`docs/research/`](./research) *(What was investigated)*
 >
 > Everything else is either **generated**, **experimental**, or **archived**.
 

@@ -35,10 +35,15 @@ describe('CircuitBreaker — State Machine', () => {
   });
 
   it('throws CircuitBreakerOpenError when OPEN', async () => {
+    const longCooldownCb = new CircuitBreaker('test-open', {
+      failureThreshold: 3,
+      successThreshold: 2,
+      cooldownMs: 5000,
+    });
     for (let i = 0; i < 3; i++) {
-      await expect(cb.execute(() => Promise.reject(new Error('fail')))).rejects.toThrow();
+      await expect(longCooldownCb.execute(() => Promise.reject(new Error('fail')))).rejects.toThrow();
     }
-    await expect(cb.execute(() => Promise.resolve('ok'))).rejects.toBeInstanceOf(CircuitBreakerOpenError);
+    await expect(longCooldownCb.execute(() => Promise.resolve('ok'))).rejects.toBeInstanceOf(CircuitBreakerOpenError);
   });
 
   it('transitions to HALF_OPEN after cooldown', async () => {

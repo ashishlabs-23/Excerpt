@@ -35,8 +35,8 @@ The Excerpt engineering team takes security vulnerabilities seriously. We apprec
 
 To review the system's verified security architecture, threat models, data classification, and secrets management policies, see the internal documentation:
 
-- [Security Architecture](file:///c:/Projects/Ashishlabs/Excerpt/docs/security/SECURITY_ARCHITECTURE.md)
-- [Threat Model](file:///c:/Projects/Ashishlabs/Excerpt/docs/security/THREAT_MODEL.md)
-- [Secrets Management](file:///c:/Projects/Ashishlabs/Excerpt/docs/security/SECRETS_MANAGEMENT.md)
-- [Access Control](file:///c:/Projects/Ashishlabs/Excerpt/docs/security/ACCESS_CONTROL.md)
-- [Incident Response](file:///c:/Projects/Ashishlabs/Excerpt/docs/security/INCIDENT_RESPONSE.md)
+- [Security Architecture](./docs/security/SECURITY_ARCHITECTURE.md)
+- [Threat Model](./docs/security/THREAT_MODEL.md)
+- [Secrets Management](./docs/security/SECRETS_MANAGEMENT.md)
+- [Access Control](./docs/security/ACCESS_CONTROL.md)
+- [Incident Response](./docs/security/INCIDENT_RESPONSE.md)

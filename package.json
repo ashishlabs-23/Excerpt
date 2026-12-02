@@ -16,6 +16,8 @@
     "build:api": "npm run build --workspace=apps/api",
     "typecheck": "node tools/tsc.js --build",
     "test": "node tools/jest.js",
+    "test:core": "node tools/jest.js --config packages/clipping-core/jest.config.js",
+    "test:api": "node tools/jest.js --config apps/api/jest.config.js",
     "test:coverage": "node tools/jest.js --coverage",
     "test:e2e": "npx tsx tests/e2e/runner.ts",
     "test:qa": "npx tsx packages/clipping-core/src/__tests__/run-qa.ts",

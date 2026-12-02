@@ -28,7 +28,9 @@ import { SocialMetadataGenerator } from '../services/intelligence/SocialMetadata
 
 const router: Router = Router();
 const purgeEnabled =
-  process.env.ENABLE_PURGE_API === 'true' || process.env.NODE_ENV !== 'production';
+  process.env.ENABLE_PURGE_API === 'true' ||
+  process.env.NODE_ENV === 'development' ||
+  process.env.NODE_ENV === 'test';
 const localClipsDir = path.join(process.cwd(), 'temp', 'clips');
 const storageService = StorageService.getInstance();
 const videoProcessor = new VideoProcessor();
@@ -832,6 +834,9 @@ router.post(
  * @desc    Purge current user's video records and media safely
  */
 router.post('/purge', jobSubmissionRateLimit, requireUserJWT, async (req: Request, res: Response) => {
+  if (!purgeEnabled) {
+    return res.status(403).json({ error: 'Purge API is disabled in this environment.' });
+  }
   const userId = req.user.id || req.user.uid;
   try {
     const db = new DatabaseService();

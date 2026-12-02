@@ -4,7 +4,7 @@
 
 ## Project Identity
 - **Repository**: Excerpt (AI Video Clipping & 9:16 Vertical Reframing Platform)
-- **Monorepo Structure**: `apps/web` (Next.js 14), `apps/api` (Express/Node + Python worker), `packages/clipping-core` (TypeScript calculation core).
+- **Monorepo Structure**: `apps/web` (Next.js 14), `apps/api` (Express/Node + TypeScript workers + Python helper scripts via `safeSpawnPython.ts`), `packages/clipping-core` (TypeScript calculation core).
 
 ---
 

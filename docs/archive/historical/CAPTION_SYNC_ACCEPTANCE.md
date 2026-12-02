@@ -7,7 +7,7 @@ last_reviewed: 2026-09-17
 # Caption Synchronization Hardening Acceptance Decision
 
 > **Scope**: Acceptance sign-off for Whisper word-level timestamp drift compensation and kinetic subtitle rendering.  
-> **Evidence**: Raw benchmark output and test fixtures preserved in [`benchmarks/reports/caption_sync/`](file:///c:/Projects/Ashishlabs/Excerpt/benchmarks/reports/caption_sync/).
+> **Evidence**: Raw benchmark output and test fixtures preserved in [`benchmarks/reports/caption_sync/`](../../../benchmarks/reports/caption_sync).
 
 ---
 
@@ -36,5 +36,5 @@ The system satisfies all hard gating invariants:
 ## 3. Related Code & Historical Reference
 
 - Implementation: `packages/clipping-core/src/caption/`
-- Forensic Investigation: [`docs/archive/forensic/CAPTION_SYNC_HARDENING_FORENSIC.md`](file:///c:/Projects/Ashishlabs/Excerpt/docs/archive/forensic/CAPTION_SYNC_HARDENING_FORENSIC.md)
-- Raw Measurement Evidence: [`benchmarks/reports/caption_sync/CAPTION_SYNC_ACCEPTANCE_REPORT.md`](file:///c:/Projects/Ashishlabs/Excerpt/benchmarks/reports/caption_sync/CAPTION_SYNC_ACCEPTANCE_REPORT.md)
+- Forensic Investigation: [`docs/archive/forensic/CAPTION_SYNC_HARDENING_FORENSIC.md`](../forensic/CAPTION_SYNC_HARDENING_FORENSIC.md)
+- Raw Measurement Evidence: [`benchmarks/reports/caption_sync/CAPTION_SYNC_ACCEPTANCE_REPORT.md`](../../../benchmarks/reports/caption_sync/CAPTION_SYNC_ACCEPTANCE_REPORT.md)

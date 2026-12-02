@@ -53,5 +53,5 @@ b2://excerpt-media-bucket/
 ## 3. Invariants & Retention Enforcement
 
 1. **Content Address Deduplication**: Sources are stored by SHA256 hash. If multiple users submit the same source URL, only one copy is downloaded and stored in B2.
-2. **Frozen Retention Engine**: Object cleanup is strictly managed by `RetentionService` ([`docs/operations/RETENTION.md`](file:///c:/Projects/Ashishlabs/Excerpt/docs/operations/RETENTION.md)).
+2. **Frozen Retention Engine**: Object cleanup is strictly managed by `RetentionService` ([`docs/operations/RETENTION.md`](../operations/RETENTION.md)).
 3. **Signed Access Only**: Direct public read access to B2 buckets is disabled. All video delivery utilizes time-limited presigned S3 URLs ($\le 3600\text{ s}$).

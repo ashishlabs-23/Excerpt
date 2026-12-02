@@ -55,6 +55,6 @@ The frontend (`apps/web`) receives real-time pipeline status via Server-Sent Eve
 
 ## 4. Hosting & Container Targets
 
-- **API & Workers**: Containerized on Render via [`Dockerfile`](file:///c:/Projects/Ashishlabs/Excerpt/Dockerfile) and [`render.yaml`](file:///c:/Projects/Ashishlabs/Excerpt/render.yaml) requiring Node.js 20+, FFmpeg 6.0+ with libass, and yt-dlp.
+- **API & Workers**: Containerized on Render via [`Dockerfile`](../../Dockerfile) and [`render.yaml`](../../render.yaml) requiring Node.js 20+, FFmpeg 6.0+ with libass, and yt-dlp.
 - **Database**: Supabase PostgreSQL with schema migrations managed via `npx supabase db push`.
 - **Storage**: Backblaze B2 S3-compatible cloud storage.

@@ -7,7 +7,7 @@ last_reviewed: 2026-09-17
 # Long-Form Video Duration Hardening Acceptance Decision
 
 > **Scope**: Acceptance sign-off for frame-accurate duration extraction, stream reconciliation, and container boundary alignment on videos $> 30\text{ minutes}$.  
-> **Evidence**: Raw measurement logs preserved in [`benchmarks/reports/long_form/`](file:///c:/Projects/Ashishlabs/Excerpt/benchmarks/reports/long_form/).
+> **Evidence**: Raw measurement logs preserved in [`benchmarks/reports/long_form/`](../../../benchmarks/reports/long_form).
 
 ---
 
@@ -35,5 +35,5 @@ The system satisfies all hard gating invariants:
 ## 3. Related Code & Historical Reference
 
 - Implementation: `apps/api/src/workers/stages/IngestionStage.ts`, `packages/clipping-core/src/contracts/ArtifactValidator.ts`
-- Forensic Investigation: [`docs/archive/forensic/LONG_FORM_DURATION_FORENSIC.md`](file:///c:/Projects/Ashishlabs/Excerpt/docs/archive/forensic/LONG_FORM_DURATION_FORENSIC.md)
-- Raw Measurement Evidence: [`benchmarks/reports/long_form/LONG_FORM_ACCEPTANCE_REPORT.md`](file:///c:/Projects/Ashishlabs/Excerpt/benchmarks/reports/long_form/LONG_FORM_ACCEPTANCE_REPORT.md)
+- Forensic Investigation: [`docs/archive/forensic/LONG_FORM_DURATION_FORENSIC.md`](../forensic/LONG_FORM_DURATION_FORENSIC.md)
+- Raw Measurement Evidence: [`benchmarks/reports/long_form/LONG_FORM_ACCEPTANCE_REPORT.md`](../../../benchmarks/reports/long_form/LONG_FORM_ACCEPTANCE_REPORT.md)
