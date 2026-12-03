@@ -89,3 +89,4 @@ export * from './project/HookPlan';
 export * from './project/ClipProject';
 export * from './project/ClipBundle';
 export * from './project/PublicationPlan';
+export * from './ranking/MomentQueryMatcher';

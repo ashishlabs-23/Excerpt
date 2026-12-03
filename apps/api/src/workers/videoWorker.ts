@@ -64,7 +64,8 @@ import { validateClip } from '../services/clipValidator';
 import { broadcastGraphicsDetector } from '../services/intelligence/BroadcastGraphicsDetector';
 import { visualDebugger } from '../services/intelligence/VisualDebugger';
 import { narrativeIntelligenceEngine } from '../services/intelligence/NarrativeIntelligenceEngine';
-import { AcousticBoundarySnapper, BoundaryPlanner, SemanticUnitTokenizer, PerceptionSnapshot, STANDARD_BOUNDARY_PROFILES, DURATION_PROFILE_TARGETS } from '@excerpt/clipping-core';
+import { Readable } from 'stream';
+import { AcousticBoundarySnapper, BoundaryPlanner, SemanticUnitTokenizer, PerceptionSnapshot, STANDARD_BOUNDARY_PROFILES, DURATION_PROFILE_TARGETS, MomentQueryMatcher, createCorrelationId } from '@excerpt/clipping-core';
 import { ContextCoherenceGuard } from '../services/intelligence/ContextCoherenceGuard';
 import { SceneCutSnapper } from '../services/intelligence/SceneCutSnapper';
 import { MultiScaleStoryEngine } from '../services/intelligence/MultiScaleStoryEngine';
@@ -1167,7 +1168,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
       // Construct authoritative PerceptionSnapshot from real MediaProbe metadata, VIG & AudioEvents
       const vigGraph = pipelineContext.vig;
       perceptionSnapshot = buildCanonicalPerceptionSnapshot({
-        cacheKey: videoHash || jobId,
+        cacheKey: videoHash ? `perception:${videoHash}:v1` : `perception:${jobId}:v1`,
         sourceHash: videoHash || '',
         mediaArtifact,
         vigGraph,
@@ -1175,6 +1176,19 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
         segments,
         words: words || [],
       });
+
+      // Persist authoritative PerceptionSnapshot artifact for stage-scoped re-renders & auditability
+      const perceptionStorageKey = `jobs/${jobId}/perception.v1.json`;
+      try {
+        const snapshotBuf = Buffer.from(JSON.stringify(perceptionSnapshot), 'utf8');
+        await storage.uploadStream(Readable.from(snapshotBuf), perceptionStorageKey, 'application/json', snapshotBuf.byteLength);
+        (debugData as any).perception_storage_key = perceptionStorageKey;
+        (debugData as any).perception_schema_version = perceptionSnapshot.schemaVersion;
+        (debugData as any).source_hash = videoHash || null;
+        await db.updateJob(jobId, { debug_data: debugData });
+      } catch (snapErr: any) {
+        console.warn(`[Worker]: Failed to persist PerceptionSnapshot for ${jobId}:`, snapErr?.message);
+      }
 
       console.log(`[Worker]: Evaluating ${clips.length} clips with EditorialPlanEvaluator, BoundaryPlanner & SceneCutSnapper...`);
       const evaluatedClips = await Promise.all(clips.map(async (clip) => {
@@ -1225,16 +1239,22 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
           console.warn(`[Worker]: Scene cut detection skipped for candidate ${clip.id}: ${sceneErr.message}`);
         }
 
+        const baseSceneEvents = Array.isArray(perceptionSnapshot?.scenes?.events)
+          ? perceptionSnapshot!.scenes.events
+          : [];
+        const localSceneEvents = detectedSceneCuts.map(c => ({
+          startSec: c.timestampSec,
+          endSec: c.timestampSec,
+          score: c.score,
+        }));
+        const mergedSceneEvents = [...baseSceneEvents, ...localSceneEvents].sort((a, b) => a.startSec - b.startSec);
+
         const clipPerceptionSnapshot: PerceptionSnapshot = {
           ...(perceptionSnapshot || {}),
           schemaVersion: perceptionSnapshot?.schemaVersion || '1.0.0',
           cacheKey: perceptionSnapshot?.cacheKey || `perception_${clip.id}`,
           scenes: {
-            events: detectedSceneCuts.map(c => ({
-              startSec: c.timestampSec,
-              endSec: c.timestampSec,
-              score: c.score,
-            })),
+            events: mergedSceneEvents,
           },
         } as PerceptionSnapshot;
 
@@ -1311,6 +1331,49 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
       });
     }
     
+    // Apply constrained natural-language moment query re-ranking if momentPrompt was requested
+    const momentPrompt = typeof (data as any)?.momentPrompt === 'string'
+      ? (data as any).momentPrompt.trim()
+      : '';
+    if (momentPrompt.length > 0 && clips.length > 1) {
+      const clipEvals = clips.map((clip) => {
+        const scoreNorm = Number((clip as any).viral_score ?? (clip as any).score ?? 70) / 100;
+        const text = [clip.title, clip.summary, (clip as any).transcript].filter(Boolean).join(' ');
+        return {
+          correlationId: createCorrelationId('moment-query'),
+          candidateId: clip.id,
+          timestamp: new Date().toISOString(),
+          candidate: {
+            candidateId: clip.id,
+            startMs: Math.round((clip.start_time || 0) * 1000),
+            endMs: Math.round((clip.end_time || 30) * 1000),
+            durationMs: Math.max(1000, Math.round(((clip.end_time || 30) - (clip.start_time || 0)) * 1000)),
+            hook: scoreNorm,
+            storyCompleteness: 0.8,
+            emotion: 0.7,
+            visualInterest: 0.7,
+            topic: 0.8,
+            speakerContext: 0.8,
+            confidence: 0.9,
+            evidence: [],
+            boundaryHints: { start: '', end: '' },
+            whySelected: [clip.title || '', clip.summary || ''].filter(Boolean),
+            text,
+          },
+          debateTrail: { evaluations: [], compositeScore: scoreNorm },
+          judgeDecision: { finalScore: scoreNorm, confidence: 0.9, accept: true, fallbackUsed: false },
+        };
+      });
+      const rankedByIntent = MomentQueryMatcher.filterAndRank(clipEvals, momentPrompt);
+      const clipById = new Map(clips.map((c) => [c.id, c]));
+      const reordered = rankedByIntent
+        .map((item) => clipById.get(item.evaluation.candidateId))
+        .filter((c): c is NonNullable<typeof c> => Boolean(c));
+      if (reordered.length > 0) {
+        clips = reordered;
+      }
+    }
+
     // Ensure every clip ID is a valid UUID so Supabase inserts for nexus_signals do not throw syntax errors
     clips = clips.map(clip => {
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clip.id);

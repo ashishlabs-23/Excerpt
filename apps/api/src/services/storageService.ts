@@ -431,6 +431,53 @@ export class StorageService {
   }
 
   /**
+   * Verifies that an uploaded artifact exists in storage, serves a video MIME type,
+   * and responds to an HTTP byte-range read (bytes=0-1023) before marking a clip completed.
+   */
+  async verifyPlayableArtifact(
+    key: string
+  ): Promise<{ ok: boolean; contentType?: string; supportsRange: boolean; reason?: string }> {
+    const present = await this.checkObjectExists(key);
+    if (!present) {
+      return { ok: false, supportsRange: false, reason: `Object missing at key: ${key}` };
+    }
+
+    try {
+      const probe = await this.getFileStream(key, 'bytes=0-1023');
+      if (!probe) {
+        return { ok: false, supportsRange: false, reason: `Stream probe returned null for ${key}` };
+      }
+
+      const streamAny = probe.stream as any;
+      if (typeof streamAny?.destroy === 'function') {
+        streamAny.destroy();
+      } else if (typeof streamAny?.close === 'function') {
+        streamAny.close();
+      }
+
+      const contentType = probe.contentType || '';
+      const isVideoMime = contentType.includes('video/mp4') || contentType.startsWith('video/');
+      const supportsRange = probe.statusCode === 206 || Boolean(probe.contentRange);
+      if (!isVideoMime) {
+        return {
+          ok: false,
+          contentType,
+          supportsRange,
+          reason: `Unexpected MIME type "${contentType}" for ${key}`,
+        };
+      }
+
+      return { ok: true, contentType, supportsRange };
+    } catch (err: any) {
+      return {
+        ok: false,
+        supportsRange: false,
+        reason: err?.message || `Byte-range probe failed for ${key}`,
+      };
+    }
+  }
+
+  /**
    * Discovers current live storage objects matching an optional prefix across S3/B2, Firebase, or Supabase.
    */
   async listCurrentObjects(prefix?: string): Promise<StorageObjectMetadata[]> {

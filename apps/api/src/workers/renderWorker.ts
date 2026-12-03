@@ -506,6 +506,12 @@ export async function processRenderJob(renderJob: any) {
       const [videoUrl, cleanVideoUrl, thumbUrl] = await Promise.all(uploadTasks);
       uploadMs = Date.now() - uploadStart;
 
+      // 4b. Post-Upload Delivery & Byte-Range Playback Verification Gate
+      const deliveryCheck = await storage.verifyPlayableArtifact(storageKey);
+      if (!deliveryCheck.ok) {
+        throw new Error(`Post-upload delivery validation failed for ${clipId}: ${deliveryCheck.reason}`);
+      }
+
       // 5. Update Clip in Local Queue & DB with Media Render Artifacts
       try {
         const queue = firebaseDb.readQueue();

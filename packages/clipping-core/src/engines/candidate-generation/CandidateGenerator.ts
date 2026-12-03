@@ -5,10 +5,18 @@ import {
   getContentShapeDurationPolicy,
 } from '../../planning/types';
 
+export interface MultimodalEventTrigger {
+  timestampSec: number;
+  score?: number;
+  label?: string;
+}
+
 export interface CandidateGenerationOptions {
   contentShape?: ContentShape;
   platformCap?: PlatformDurationCap;
   sourceDurationSec?: number;
+  visualEvents?: MultimodalEventTrigger[];
+  audioPeaks?: MultimodalEventTrigger[];
 }
 
 export class CandidateGenerator {
@@ -79,6 +87,27 @@ export class CandidateGenerator {
         end: clampEnd(hook_start + Math.min(policy.maxSec, hardMaxSec)),
         reasoning: `Platform-aligned ${platformCap || contentShape} (${Math.min(policy.maxSec, hardMaxSec)}s) cut.`,
       });
+    }
+
+    // 5. Multimodal Visual/Audio Peak Cut (for low-dialogue / sports / demo moments)
+    const triggers = [
+      ...(options.visualEvents || []).map(e => ({ ...e, kind: 'visual' as const })),
+      ...(options.audioPeaks || []).map(e => ({ ...e, kind: 'audio' as const })),
+    ].filter(t => Number.isFinite(t.timestampSec) && t.timestampSec >= 0);
+
+    if (triggers.length > 0) {
+      triggers.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+      const topTrigger = triggers[0];
+      const leadSec = Math.min(8, Math.max(3, targetSec * 0.25));
+      const peakStart = Math.max(0, topTrigger.timestampSec - leadSec);
+      const peakEnd = clampEnd(Math.min(peakStart + hardMaxSec, Math.max(peakStart + policy.minSec, topTrigger.timestampSec + targetSec * 0.75)));
+      if (peakEnd > peakStart) {
+        candidates.push({
+          start: peakStart,
+          end: peakEnd,
+          reasoning: `Multimodal ${topTrigger.kind} peak window${topTrigger.label ? ` (${topTrigger.label})` : ''}.`,
+        });
+      }
     }
 
     story.candidate_ranges = candidates;

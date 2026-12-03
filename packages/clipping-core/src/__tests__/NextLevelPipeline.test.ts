@@ -5,6 +5,8 @@ import {
   CONTENT_SHAPE_DURATION_POLICIES,
   StrategyArena,
   CandidateGenerator,
+  MomentQueryMatcher,
+  parseMomentPrompt,
   createCorrelationId,
 } from '../index';
 import { AuditableEvaluation } from '../evaluation/types';
@@ -192,5 +194,49 @@ describe('Next-Level Clip Pipeline: MMR Ranking, Duration Policies & StrategyAre
     expect(typeof plan.renderJobs[0].viralityIndex).toBe('number');
     expect(typeof plan.renderJobs[0].hookDropoff3sPct).toBe('number');
     expect(plan.renderJobs[0].hookDropoff3sPct).toBeGreaterThanOrEqual(0);
+  });
+
+  test('CandidateGenerator emits multimodal visual/audio peak windows for low-dialogue clips', () => {
+    const generator = new CandidateGenerator();
+    const story = {
+      id: 'sports-highlight',
+      title: 'Buzzer Beater',
+      type: 'goal' as const,
+      confidence: 0.9,
+      context_required: false,
+      boundaries: { hook_start: 5, climax: 25, resolution: 35 },
+      inferred_emotions: ['excitement'],
+      candidate_ranges: [],
+      scores: {
+        hook: 0.9, context: 0.6, emotion: 0.9, curiosity: 0.7,
+        resolution: 0.85, visual: 0.95, audio: 0.9, retention: 0.88, shareability: 0.92,
+      },
+      eventIds: ['ev-sports'],
+    };
+
+    const result = generator.generateCandidates(story, {
+      contentShape: 'insight',
+      sourceDurationSec: 120,
+      visualEvents: [{ timestampSec: 70, score: 0.96, label: 'game_winning_shot' }],
+    });
+    const peakRange = result.candidate_ranges.find(r => r.reasoning.includes('Multimodal visual peak window'));
+    expect(peakRange).toBeDefined();
+    expect(peakRange!.end).toBeLessThanOrEqual(120);
+    expect(peakRange!.end).toBeGreaterThan(peakRange!.start);
+  });
+
+  test('MomentQueryMatcher parses prompts and re-ranks matching candidates first', () => {
+    const query = parseMomentPrompt('find the moment where the guest explains pricing under 45 seconds');
+    expect(query.topicKeywords).toContain('pricing');
+    expect(query.maxDurationSec).toBe(45);
+
+    const evals = [
+      makeEval('intro', 0, 40_000, 0.92, 'Welcome to the show today we talk about coffee.'),
+      makeEval('pricing', 50_000, 85_000, 0.78, 'Here is how we structured enterprise pricing and margins.'),
+    ];
+    const ranked = MomentQueryMatcher.filterAndRank(evals, query);
+    expect(ranked[0].evaluation.candidate.candidateId).toBe('pricing');
+    expect(ranked[0].match.matchedKeywords).toContain('pricing');
+    expect(ranked[0].match.durationMatched).toBe(true);
   });
 });

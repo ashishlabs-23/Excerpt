@@ -30,6 +30,7 @@ export class QueueService {
     framingMode?: string;
     caption_style?: string;
     captionPreset?: string;
+    momentPrompt?: string;
   }) {
     if (!data.userId) {
       throw new Error('user_id is required to create a job.');

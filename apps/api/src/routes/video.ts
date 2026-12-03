@@ -778,6 +778,7 @@ router.post(
         framingMode,
         captionPreset,
         captionStyle,
+        momentPrompt,
       } = req.body;
       
       try {
@@ -823,6 +824,7 @@ router.post(
           aspectRatio: aspectRatio || '9:16',
           framingMode: framingMode || 'smart_crop',
           caption_style: captionStyle || captionPreset || 'submagic',
+          momentPrompt: typeof momentPrompt === 'string' ? momentPrompt.trim().slice(0, 240) : undefined,
         });
 
         // Fire-and-forget title extraction so the UI updates faster
@@ -1098,36 +1100,34 @@ router.get('/clips', requireUserJWT, async (req: Request, res: Response) => {
       }
     }
 
-    // 3. Fallback to DatabaseService / Supabase (strictly user-scoped)
-    if (allClips.length === 0) {
-      try {
-        const db = new DatabaseService();
-        const dbClips = await db.getRecentClips(userId);
-        if (Array.isArray(dbClips) && dbClips.length > 0) {
-          for (const c of dbClips) {
-            if (c?.id && !seenClipIds.has(c.id)) {
+    // 3. Always merge user-scoped DatabaseService / Supabase clips for repository parity
+    try {
+      const db = new DatabaseService();
+      const dbClips = await db.getRecentClips(userId);
+      if (Array.isArray(dbClips) && dbClips.length > 0) {
+        for (const c of dbClips) {
+          if (c?.id && !seenClipIds.has(c.id)) {
+            seenClipIds.add(c.id);
+            allClips.push(c);
+          }
+        }
+      } else {
+        const { data } = await supabase()
+          .from('clips')
+          .select('*')
+          .eq('user_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(50);
+        if (data) {
+          for (const c of data) {
+            if (!seenClipIds.has(c.id)) {
               seenClipIds.add(c.id);
               allClips.push(c);
             }
           }
-        } else {
-          const { data } = await supabase()
-            .from('clips')
-            .select('*')
-            .eq('user_id', userId)
-            .order('created_at', { ascending: false })
-            .limit(50);
-          if (data) {
-            for (const c of data) {
-              if (!seenClipIds.has(c.id)) {
-                seenClipIds.add(c.id);
-                allClips.push(c);
-              }
-            }
-          }
         }
-      } catch {}
-    }
+      }
+    } catch {}
 
     // Filter out clips that have expired under the 24-hour ephemeral policy
     const validClips = allClips.filter(c => !isClipExpired(c));
@@ -2205,6 +2205,40 @@ router.post('/clips/:clipId/feedback', requireUserJWT, async (req: Request, res:
   } catch (error: any) {
     console.error(`[VideoRoute]: Failed to log feedback for clip ${clipId}:`, error);
     return res.status(500).json({ error: error.message || 'Internal server error' });
+  }
+});
+
+router.post('/clips/:clipId/rerender', requireUserJWT, jobSubmissionRateLimit, async (req: Request, res: Response) => {
+  const clipId = String(req.params.clipId);
+  try {
+    const clip = await fetchClipAnywhere(clipId);
+    if (!clip) {
+      return res.status(404).json({ error: 'Clip not found' });
+    }
+    if (!denyUnlessOwner(getClipOwnerId(clip), req.user.id, res, 'clip')) {
+      return;
+    }
+
+    const { ClipRerenderService } = require('../services/render/ClipRerenderService');
+    const rerenderService = new ClipRerenderService();
+    const result = await rerenderService.enqueueRerender(clip, {
+      clipId,
+      userId: req.user.id,
+      trimInSec: typeof req.body?.trimInSec === 'number' ? req.body.trimInSec : undefined,
+      trimOutSec: typeof req.body?.trimOutSec === 'number' ? req.body.trimOutSec : undefined,
+      aspectRatio: typeof req.body?.aspectRatio === 'string' ? req.body.aspectRatio : undefined,
+      framingMode: typeof req.body?.framingMode === 'string' ? req.body.framingMode : undefined,
+      captionPreset: typeof req.body?.captionPreset === 'string' ? req.body.captionPreset : undefined,
+      captionPosition: req.body?.captionPosition,
+      captionYPercent: typeof req.body?.captionYPercent === 'number' ? req.body.captionYPercent : undefined,
+      captionWords: Array.isArray(req.body?.words) ? req.body.words : undefined,
+      speakerFocusId: typeof req.body?.speakerFocusId === 'string' ? req.body.speakerFocusId : undefined,
+    });
+
+    return res.status(202).json(result);
+  } catch (err: any) {
+    console.error('[VideoRoute]: Stage-scoped rerender failed:', err);
+    return res.status(500).json({ error: 'Failed to enqueue stage-scoped rerender' });
   }
 });
 
