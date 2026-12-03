@@ -53,24 +53,48 @@ export class KinematicCropService {
       return { plan: emptyPlan, keyframes: [] };
     }
 
-    // Convert face data points to AutoFlipPerceptionFrames
-    const frames: AutoFlipPerceptionFrame[] = faceData.map((fd) => ({
-      timestampMs: Math.round(fd.time * 1000),
-      faces: [
-        {
-          bbox: {
-            x: fd.x,
-            y: fd.y,
-            width: fd.w,
-            height: fd.h,
-          },
-          id: fd.id,
-          confidence: Math.max(0, Math.min(1, fd.confidence ?? 0.9)),
-          mar: Math.max(0, fd.mar ?? 0),
-          isSpeaking: fd.isSpeaking,
+    // Filter invalid/non-finite detections, normalize clip-local ms, and group multiple faces per timestamp
+    const frameMap = new Map<number, AutoFlipPerceptionFrame['faces']>();
+    for (const fd of faceData) {
+      if (
+        !Number.isFinite(fd.time) ||
+        !Number.isFinite(fd.x) ||
+        !Number.isFinite(fd.y) ||
+        !Number.isFinite(fd.w) ||
+        !Number.isFinite(fd.h) ||
+        fd.w <= 0 ||
+        fd.h <= 0
+      ) {
+        continue;
+      }
+      const timestampMs = Math.max(0, Math.round(fd.time * 1000));
+      const existing = frameMap.get(timestampMs) ?? [];
+      existing.push({
+        bbox: {
+          x: Math.max(0, fd.x),
+          y: Math.max(0, fd.y),
+          width: fd.w,
+          height: fd.h,
         },
-      ],
-    }));
+        id: fd.id,
+        confidence: Math.max(0, Math.min(1, fd.confidence ?? 0.9)),
+        mar: Math.max(0, fd.mar ?? 0),
+        isSpeaking: fd.isSpeaking,
+      });
+      frameMap.set(timestampMs, existing);
+    }
+
+    if (frameMap.size === 0) {
+      const emptyPlan = AutoFlipKinematicEngine.planReframing([], sourceWidth, sourceHeight, {
+        targetWidth,
+        targetHeight,
+      });
+      return { plan: emptyPlan, keyframes: [] };
+    }
+
+    const frames: AutoFlipPerceptionFrame[] = Array.from(frameMap.entries())
+      .sort(([a], [b]) => a - b)
+      .map(([timestampMs, faces]) => ({ timestampMs, faces }));
 
     const userConfig: Partial<AutoFlipConfig> = {
       targetWidth,

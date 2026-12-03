@@ -409,24 +409,53 @@ export async function processRenderJob(renderJob: any) {
         try { fs.rmSync(bRollDir, { recursive: true, force: true }); } catch {}
       }
 
-      // 2. Local FFprobe Stream Verification Gate (Verifies local MP4 health before upload)
-      console.log(`[RenderWorker]: Running local ffprobe stream check for clip ${clipId}...`);
+      // 2. Local FFprobe Stream, Dimension, Duration & MP4 ftyp Verification Gate
+      console.log(`[RenderWorker]: Running local ffprobe + container check for clip ${clipId}...`);
       const { execFile } = require('child_process');
       const util = require('util');
       const execFileAsync = util.promisify(execFile);
       const ffprobeBin = getBinaryPath('ffprobe');
       try {
+        // Verify MP4 ftyp container signature
+        const fdHeader = fs.openSync(outputPath, 'r');
+        const headerBuf = Buffer.alloc(16);
+        const bytesRead = fs.readSync(fdHeader, headerBuf, 0, 16, 0);
+        fs.closeSync(fdHeader);
+        if (bytesRead < 12 || headerBuf.subarray(4, 8).toString('ascii') !== 'ftyp') {
+          throw new Error('Container check failed: rendered output is missing MP4 ftyp header.');
+        }
+
         const { stdout } = await execFileAsync(ffprobeBin, [
           '-v', 'error',
-          '-show_entries', 'stream=codec_type',
-          '-of', 'default=noprint_wrappers=1:nokey=1',
+          '-show_entries', 'stream=codec_type,codec_name,width,height,pix_fmt:format=duration',
+          '-of', 'json',
           outputPath
         ]);
-        const streams = stdout.split('\n').map((s: string) => s.trim()).filter(Boolean);
-        if (!streams.includes('video')) {
+        const probe = JSON.parse(stdout || '{}');
+        const streamsList: Array<{ codec_type?: string; codec_name?: string; width?: number; height?: number; pix_fmt?: string }> =
+          Array.isArray(probe.streams) ? probe.streams : [];
+        const videoStream = streamsList.find(s => s.codec_type === 'video');
+        if (!videoStream) {
           throw new Error('Local stream check failed: No video stream detected in rendered clip.');
         }
-        console.log(`[RenderWorker]: Local FFprobe verified for ${clipId}: [${streams.join(', ')}]`);
+        if (
+          typeof videoStream.width === 'number' &&
+          typeof videoStream.height === 'number' &&
+          (videoStream.width !== formatProfile.width || videoStream.height !== formatProfile.height)
+        ) {
+          throw new Error(
+            `Dimension check failed: expected ${formatProfile.width}x${formatProfile.height}, got ${videoStream.width}x${videoStream.height}.`
+          );
+        }
+        const probedDuration = Number(probe.format?.duration);
+        if (!Number.isFinite(probedDuration) || probedDuration <= 0) {
+          throw new Error(`Duration check failed: invalid probed duration (${probe.format?.duration}).`);
+        }
+        const streamTypes = streamsList.map(s => s.codec_type).filter(Boolean);
+        console.log(
+          `[RenderWorker]: Local FFprobe verified for ${clipId}: [${streamTypes.join(', ')}] ` +
+          `${videoStream.width}x${videoStream.height} ${probedDuration.toFixed(2)}s`
+        );
       } catch (ffErr: any) {
         throw new Error(`Clip validation failed: ffprobe error on ${outputPath}: ${ffErr.message}`);
       }

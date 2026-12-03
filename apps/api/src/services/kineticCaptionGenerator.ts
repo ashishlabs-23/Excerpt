@@ -165,24 +165,8 @@ export class KineticCaptionGenerator {
         let alignment = 2; // Bottom Center
         let marginV = isLandscape ? 90 : (isFitLetterbox ? 320 : (isFitHeadline ? 240 : 380));
 
-        // Face collision avoidance: dynamically adjust marginV if face boxes are present and no manual override
-        if (options?.yPercent === undefined && options?.speakerFaces && options.speakerFaces.length > 0) {
-            const normalizedFaces = options.speakerFaces.map(f => ({
-                x: f.x,
-                y: f.y,
-                width: f.width ?? f.w ?? 100,
-                height: f.height ?? f.h ?? 100,
-            }));
-            const placement = FaceCollisionAvoidance.resolvePlacement(normalizedFaces, {
-                canvasWidth: resX,
-                canvasHeight: resY,
-            });
-            if (placement.hasConflict) {
-                const yClamped = placement.yPercent;
-                marginV = Math.round(resY * (1 - yClamped / 100));
-                alignment = 2;
-            }
-        } else if (options?.yPercent !== undefined && typeof options.yPercent === 'number' && !isNaN(options.yPercent)) {
+        // Explicit overrides take precedence over automatic face-collision avoidance
+        if (options?.yPercent !== undefined && typeof options.yPercent === 'number' && !isNaN(options.yPercent)) {
             const yClamped = Math.max(10, Math.min(90, options.yPercent));
             // yPercent is distance from top (0% at top, 100% at bottom).
             // MarginV with alignment 2 is distance from the bottom edge.
@@ -194,6 +178,22 @@ export class KineticCaptionGenerator {
         } else if (options?.position === 'middle') {
             alignment = 5; // Middle Center
             marginV = 0;
+        } else if (options?.speakerFaces && options.speakerFaces.length > 0) {
+            const normalizedFaces = options.speakerFaces.map(f => ({
+                x: f.x,
+                y: f.y,
+                width: f.width ?? f.w ?? 100,
+                height: f.height ?? f.h ?? 100,
+            }));
+            const placement = FaceCollisionAvoidance.resolvePlacement(normalizedFaces, {
+                canvasWidth: resX,
+                canvasHeight: resY,
+            });
+            if (placement.hasConflict) {
+                const yClamped = Math.max(10, Math.min(90, placement.yPercent));
+                marginV = Math.max(20, Math.round(resY * (1 - yClamped / 100)));
+                alignment = 2;
+            }
         } else {
             alignment = 2; // Bottom Center
             marginV = isLandscape ? 90 : (isFitLetterbox ? 320 : (isFitHeadline ? 240 : 380));
@@ -222,7 +222,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         // Burn-in persistent viral hook headline only if fit_headline layout is explicitly requested
         if (options?.framingMode === 'fit_headline' && options?.headlineText && options.headlineText.trim().length > 0) {
             const wrapHeadline = (text: string, maxChars = 34): string => {
-                const clean = text.replace(/[{}\\]/g, '').trim();
+                const clean = text.replace(/[{}\\\r\n\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim();
                 const wordsArr = clean.split(/\s+/);
                 const lines: string[] = [];
                 let cur = '';
@@ -250,7 +250,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 return {
                     start: s,
                     end: e,
-                    word: (w.word || '').replace(/[{}\\]/g, '').trim(),
+                    word: (w.word || '').replace(/[{}\\\r\n\x00-\x1f\x7f]/g, '').trim(),
                 };
             })
             .filter(w => w.word.length > 0 && w.end > w.start)
@@ -326,6 +326,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 const rawClampedEnd = nextStart > activeW.start ? nextStart : activeW.start + 0.01;
                 const clampedEndVal = clipDurationSec ? Math.min(clipDurationSec, rawClampedEnd) : rawClampedEnd;
                 const endASS = this.formatTime(clampedEndVal);
+                if (endASS === startASS || clampedEndVal <= activeW.start) {
+                    return;
+                }
                 
                 // Active word has kinetic scale effect. Keep rendered captions
                 // typography-only; emoji glyph support varies by FFmpeg/libass
