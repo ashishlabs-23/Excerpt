@@ -10,6 +10,8 @@ const nextConfig = {
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL || "http://localhost:8010",
   },
   reactStrictMode: false,
+  productionBrowserSourceMaps: false,
+  poweredByHeader: false,
   transpilePackages: ['framer-motion'],
   experimental: {
     esmExternals: 'loose',

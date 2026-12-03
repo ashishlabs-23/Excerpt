@@ -313,7 +313,10 @@ async function bootstrap() {
 
   app.set('trust proxy', true);
   const PORT = process.env.PORT === '3000' ? 8010 : (process.env.PORT || 8010);
-  const corsOrigin = process.env.CORS_ORIGIN || process.env.NEXT_PUBLIC_APP_URL || true;
+  const rawCorsOrigin = process.env.CORS_ORIGIN || process.env.NEXT_PUBLIC_APP_URL;
+  const corsOrigin: boolean | string | string[] = rawCorsOrigin
+    ? (rawCorsOrigin.includes(',') ? rawCorsOrigin.split(',').map((o) => o.trim()).filter(Boolean) : rawCorsOrigin)
+    : (process.env.NODE_ENV === 'production' ? false : true);
 
   // Middleware
   app.use(helmet({ crossOriginResourcePolicy: false }));
@@ -495,8 +498,10 @@ async function bootstrap() {
   // Error Handling
   app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
     console.error('[API Error]:', err);
-    res.status(err.status || 500).json({
-      error: err.message || 'Internal Server Error',
+    const status = err.status || 500;
+    const isProd = process.env.NODE_ENV === 'production';
+    res.status(status).json({
+      error: isProd && status >= 500 ? 'Internal Server Error' : (err.message || 'Internal Server Error'),
     });
   });
 

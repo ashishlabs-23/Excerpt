@@ -17,12 +17,13 @@ ENV OPENCV_FACE_CASCADE=/opt/opencv-data/haarcascade_frontalface_default.xml
 FROM base AS api-builder
 ENV NODE_OPTIONS="--max_old_space_size=400"
 COPY package*.json ./
+COPY tools ./tools
 COPY apps/api/package*.json ./apps/api/
 COPY packages/clipping-core/package*.json ./packages/clipping-core/
 RUN npm install
 COPY apps/api ./apps/api
 COPY packages/clipping-core ./packages/clipping-core
-RUN npm run build -w apps/api
+RUN npm run build -w packages/clipping-core && npm run build -w apps/api
 
 # Frontend Build
 FROM base AS web-builder
@@ -55,6 +56,6 @@ COPY --from=api-builder /app/packages/clipping-core/package.json ./node_modules/
 COPY --from=api-builder /app/apps/api/package.json ./package.json
 COPY apps/api/scripts ./scripts
 
-EXPOSE 8007
-CMD ["node", "index.js"]
+EXPOSE 8010
+CMD ["node", "src/index.js"]
 
