@@ -1,3 +1,16 @@
+> [!IMPORTANT]
+> ## Live Production Env & Keys Checklist (Do Later)
+> Before running full production workloads on **Render** (`https://excerpt-api.onrender.com`) + **Firebase Hosting** (`https://excerpt-d0ab8.web.app`):
+> 1. **Render Environment (`excerpt-api`)**:
+>    - Set `CORS_ORIGIN=https://excerpt-d0ab8.web.app,https://excerpt-d0ab8.firebaseapp.com`
+>    - Set `PUBLIC_BASE_URL=https://excerpt-api.onrender.com`
+>    - Set `SUPABASE_SERVICE_ROLE_KEY` (so `/health/details` moves from `database: local_fallback` to `connected`)
+>    - Rotate & update failing API keys (`.env` returned HTTP 400/401): `GEMINI_API_KEY` / `GOOGLE_AI_API_KEY`, `ELEVENLABS_API_KEY`, `GOOGLE_TTS_API_KEY`
+>    - Add `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` (and enable Firestore in Firebase Console if using Firestore)
+>    - Ensure no Windows `FFMPEG_PATH` / `FFPROBE_PATH` values are set on Render Linux
+> 2. **Security Cleanup**:
+>    - Rotate the Render API key (`rnd_...`) and Firebase service account key shared during setup, and re-enable `AuthGate` before opening publicly.
+
 <div align="center">
 
 <img src="https://img.shields.io/badge/Excerpt-AI%20Video%20Clipping-orange?style=for-the-badge&logo=youtube&logoColor=white" alt="Excerpt" />

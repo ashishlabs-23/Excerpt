@@ -89,4 +89,6 @@ export * from './project/HookPlan';
 export * from './project/ClipProject';
 export * from './project/ClipBundle';
 export * from './project/PublicationPlan';
+export * from './project/BrandPreset';
+export * from './captions/LanguagePolicy';
 export * from './ranking/MomentQueryMatcher';

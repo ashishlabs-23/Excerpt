@@ -79,6 +79,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
   const [aspectRatio, setAspectRatio] = useState<'1080-1920' | '1920-1080'>('1080-1920');
   const [framingMode, setFramingMode] = useState<'fit_headline' | 'fit_letterbox' | 'smart_crop' | 'fit_blur' | 'face_focus' | 'split_stack' | 'widescreen'>('smart_crop');
   const [captionPreset, setCaptionPreset] = useState<'tiktok' | 'submagic' | 'hormozi' | 'minimal'>('tiktok');
+  const [momentPrompt, setMomentPrompt] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<{
     progress: number;
@@ -145,6 +146,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
           framingMode: aspectRatio === '1920-1080' ? 'widescreen' : framingMode,
           captionPreset: captionPreset,
           captionStyle: captionPreset,
+          momentPrompt: momentPrompt.trim() || undefined,
         }),
       });
       const data = await response.json();
@@ -231,6 +233,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                   framingMode: aspectRatio === "1920-1080" ? "widescreen" : framingMode,
                   captionPreset,
                   captionStyle: captionPreset,
+                  momentPrompt: momentPrompt.trim() || undefined,
                 }),
               });
               const processData = await processRes.json();
@@ -258,6 +261,9 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
       formData.append("framingMode", aspectRatio === '1920-1080' ? 'widescreen' : framingMode);
       formData.append("captionPreset", captionPreset);
       formData.append("captionStyle", captionPreset);
+      if (momentPrompt.trim()) {
+        formData.append("momentPrompt", momentPrompt.trim());
+      }
       const xhr = new XMLHttpRequest();
       const uploadPromise = new Promise<{ jobId: string; error?: string }>((resolve, reject) => {
         xhr.open("POST", apiUrl("/api/video/upload"), true);
@@ -293,7 +299,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
       setIsLoading(false);
       activeRequestRef.current = null;
     }
-  }, [intent, isLoading, numClips, avoidSimilarClips, generationMode, aspectRatio, framingMode, captionPreset, onUploadComplete]);
+  }, [intent, isLoading, numClips, avoidSimilarClips, generationMode, aspectRatio, framingMode, captionPreset, momentPrompt, onUploadComplete]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => { e.preventDefault(); setIsDragging(true); }, []);
   const handleDragLeave = useCallback((e: React.DragEvent) => { e.preventDefault(); setIsDragging(false); }, []);
@@ -395,6 +401,30 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
               )}
             </button>
           </div>
+        </div>
+
+        {/* Optional Natural-Language Moment Prompt */}
+        <div className="mt-2.5 flex items-center gap-2 bg-white/[0.02] border border-white/10 rounded-xl px-3.5 py-2">
+          <Sparkles className="text-primary/70 flex-shrink-0" size={14} />
+          <input
+            type="text"
+            maxLength={240}
+            placeholder="Optional: Find a specific moment (e.g. 'guest explains pricing under 45s')"
+            value={momentPrompt}
+            onChange={(e) => setMomentPrompt(e.target.value)}
+            disabled={isLoading}
+            className="flex-1 bg-transparent text-xs sm:text-sm text-white placeholder-white/30 focus:outline-none"
+          />
+          {momentPrompt && !isLoading && (
+            <button
+              type="button"
+              onClick={() => setMomentPrompt("")}
+              className="text-white/30 hover:text-white/70 transition-colors"
+              aria-label="Clear moment prompt"
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
 
         {/* ── Status / Progress ── */}

@@ -7,6 +7,8 @@ import {
   CandidateGenerator,
   MomentQueryMatcher,
   parseMomentPrompt,
+  resolveBrandPreset,
+  getLanguagePolicy,
   createCorrelationId,
 } from '../index';
 import { AuditableEvaluation } from '../evaluation/types';
@@ -238,5 +240,18 @@ describe('Next-Level Clip Pipeline: MMR Ranking, Duration Policies & StrategyAre
     expect(ranked[0].evaluation.candidate.candidateId).toBe('pricing');
     expect(ranked[0].match.matchedKeywords).toContain('pricing');
     expect(ranked[0].match.durationMatched).toBe(true);
+  });
+
+  test('resolveBrandPreset and getLanguagePolicy provide safe defaults and multilingual line policies', () => {
+    const preset = resolveBrandPreset({ name: 'Creator Pro', audioNormalizationLufs: -100 });
+    expect(preset.audioNormalizationLufs).toBe(-24);
+    expect(preset.defaultFormatProfile).toBe('1080-1920');
+
+    const arPolicy = getLanguagePolicy('ar-SA');
+    expect(arPolicy.rtl).toBe(true);
+    expect(arPolicy.fontFallback).toBe('Noto Sans Arabic');
+
+    const jaPolicy = getLanguagePolicy('ja');
+    expect(jaPolicy.maxCharsPerLine).toBe(10);
   });
 });

@@ -244,6 +244,40 @@ export async function exportCustomClip(
   }
 }
 
+export interface StageScopedRerenderPayload {
+  trimInSec?: number;
+  trimOutSec?: number;
+  aspectRatio?: '1080-1920' | '1920-1080' | '9:16' | '16:9';
+  framingMode?: string;
+  captionPreset?: string;
+  captionPosition?: 'top' | 'middle' | 'bottom';
+  captionYPercent?: number;
+  words?: Array<{ word: string; start: number; end: number }>;
+  speakerFocusId?: string;
+}
+
+export async function rerenderClip(
+  clipId: string,
+  payload: StageScopedRerenderPayload
+): Promise<{
+  renderJobId: string;
+  clipId: string;
+  jobId: string;
+  formatProfileId: string;
+  usedCachedPerception: boolean;
+}> {
+  const response = await authFetch(`/api/video/clips/${clipId}/rerender`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || `Stage-scoped rerender failed (HTTP ${response.status})`);
+  }
+  return data;
+}
+
 export interface PlatformSocialMetadata {
   headline: string;
   caption: string;
