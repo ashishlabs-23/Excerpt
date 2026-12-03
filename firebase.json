@@ -1,14 +1,12 @@
 {
   "hosting": {
-    "source": "apps/web",
+    "public": "apps/web/out",
+    "cleanUrls": true,
     "ignore": [
       "firebase.json",
       "**/.*",
       "**/node_modules/**"
     ],
-    "frameworksBackend": {
-      "region": "us-central1"
-    },
     "headers": [
       {
         "source": "**",

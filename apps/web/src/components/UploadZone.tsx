@@ -225,7 +225,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                   videoUrl: presignData.publicUrl,
                   numClips,
                   intent,
-                  avoidSimilarClips: avoidSimilarClips === "true",
+                  avoidSimilarClips,
                   generationMode,
                   aspectRatio,
                   framingMode: aspectRatio === "1920-1080" ? "widescreen" : framingMode,
