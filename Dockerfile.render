@@ -17,6 +17,7 @@ ENV OPENCV_FACE_CASCADE=/opt/opencv-data/haarcascade_frontalface_default.xml
 FROM base AS api-builder
 ENV NODE_OPTIONS="--max_old_space_size=400"
 COPY package*.json ./
+COPY tsconfig*.json ./
 COPY tools ./tools
 COPY apps/api/package*.json ./apps/api/
 COPY packages/clipping-core/package*.json ./packages/clipping-core/
