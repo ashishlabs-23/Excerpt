@@ -28,7 +28,6 @@ import { AIService } from '../services/aiService';
 import { GraphBuilderService } from '../services/intelligence/GraphBuilderService';
 import { EventGraphBuilder } from '../services/intelligence/EventGraphBuilder';
 import { StoryBuilderService } from '../services/intelligence/StoryBuilderService';
-import { CandidateGenerator } from '../services/intelligence/CandidateGenerator';
 import { CriticEngine } from '../services/intelligence/CriticEngine';
 import { PersonaRankingEngine } from '../services/intelligence/PersonaRankingEngine';
 import { CaptionService } from '../services/captionService';
@@ -65,7 +64,7 @@ import { broadcastGraphicsDetector } from '../services/intelligence/BroadcastGra
 import { visualDebugger } from '../services/intelligence/VisualDebugger';
 import { narrativeIntelligenceEngine } from '../services/intelligence/NarrativeIntelligenceEngine';
 import { Readable } from 'stream';
-import { AcousticBoundarySnapper, BoundaryPlanner, SemanticUnitTokenizer, PerceptionSnapshot, STANDARD_BOUNDARY_PROFILES, DURATION_PROFILE_TARGETS, MomentQueryMatcher, createCorrelationId } from '@excerpt/clipping-core';
+import { AcousticBoundarySnapper, BoundaryPlanner, SemanticUnitTokenizer, PerceptionSnapshot, STANDARD_BOUNDARY_PROFILES, DURATION_PROFILE_TARGETS, MomentQueryMatcher, CandidateGenerator, ContentShape, PlatformDurationCap, createCorrelationId } from '@excerpt/clipping-core';
 import { ContextCoherenceGuard } from '../services/intelligence/ContextCoherenceGuard';
 import { SceneCutSnapper } from '../services/intelligence/SceneCutSnapper';
 import { MultiScaleStoryEngine } from '../services/intelligence/MultiScaleStoryEngine';
@@ -111,6 +110,7 @@ const captionService = new CaptionService();
 const graphBuilderService = new GraphBuilderService();
 const eventGraphBuilder = new EventGraphBuilder();
 const storyBuilderService = new StoryBuilderService();
+// Core CandidateGenerator from @excerpt/clipping-core (replaces legacy local copy)
 const candidateGenerator = new CandidateGenerator();
 const criticEngine = new CriticEngine();
 const personaRankingEngine = new PersonaRankingEngine();
@@ -642,6 +642,25 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
       words = cacheHit.rawAnalysis.words || [];
       pipelineContext.category = cacheHit.rawAnalysis.category || { category: 'podcast', confidence: 1.0, fallback_used: true, signals: {} };
       clips = cacheHit.candidateMoments;
+
+      // Persist canonical PerceptionSnapshot on cache hit so stage-scoped re-renders still have perception.v1.json
+      try {
+        perceptionSnapshot = buildCanonicalPerceptionSnapshot({
+          cacheKey: videoHash ? `perception:${videoHash}:v1` : `perception:${jobId}:v1`,
+          sourceHash: videoHash || '',
+          mediaArtifact,
+          vigGraph: null,
+          transcriptionText,
+          segments,
+          words: words || [],
+        });
+        const perceptionStorageKey = `jobs/${jobId}/perception.v1.json`;
+        const snapshotBuf = Buffer.from(JSON.stringify(perceptionSnapshot), 'utf8');
+        await storage.uploadStream(Readable.from(snapshotBuf), perceptionStorageKey, 'application/json', snapshotBuf.byteLength);
+        (debugData as any).perception_storage_key = perceptionStorageKey;
+      } catch (cacheSnapErr: any) {
+        console.warn(`[Worker]: Non-fatal cache-hit perception persistence warning:`, cacheSnapErr?.message);
+      }
     } else {
       // Execute normal analysis and ranking sequence
 
@@ -717,8 +736,26 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
           pipelineContext.storyGraph = storyGraph;
 
           console.log(`[Worker]: 🎬 Generating Candidates & Executing Critic...`);
+          const contentShape: ContentShape =
+            intent === 'storyteller' ? 'story'
+            : (intent === 'educational' ? 'tutorial' : 'insight');
+          const platformCap: PlatformDurationCap | undefined =
+            (data as any)?.aspectRatio === '1920-1080' ? 'landscape_long' : undefined;
+          const visualEvents = Array.isArray(graph?.visual)
+            ? graph.visual.map((v: any) => ({ timestampSec: Number(v.timestamp ?? v.time ?? 0), score: Number(v.score ?? v.saliency ?? 0.5), label: v.label || v.type }))
+            : [];
+          const audioPeaks = Array.isArray(graph?.audio)
+            ? graph.audio.map((a: any) => ({ timestampSec: Number(a.timestamp ?? a.time ?? 0), score: Number(a.energy ?? a.score ?? 0.5) }))
+            : [];
+
           for (const story of storyGraph.stories) {
-            candidateGenerator.generateCandidates(story);
+            candidateGenerator.generateCandidates(story, {
+              contentShape,
+              platformCap,
+              sourceDurationSec: sourceDuration,
+              visualEvents,
+              audioPeaks,
+            });
             
             // Filter candidates using Critic
             story.candidate_ranges = story.candidate_ranges.filter(candidate => {

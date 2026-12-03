@@ -114,4 +114,32 @@ describe('Pipeline Fixture Matrix — Crop, Captions, Delivery & Stage-Scoped Re
     existsSpy.mockRestore();
     streamSpy.mockRestore();
   });
+
+  it('KineticCaptionGenerator applies LanguagePolicy font fallback and BrandPreset fontName', async () => {
+    const gen = new KineticCaptionGenerator();
+    const outAss = path.join(os.tmpdir(), `fixture-lang-brand-${Date.now()}.ass`);
+    try {
+      await gen.generateASS(
+        [{ word: 'こんにちは', start: 0.0, end: 0.8 }],
+        outAss,
+        'submagic',
+        1.0,
+        { language: 'ja' }
+      );
+      const jaAss = fs.readFileSync(outAss, 'utf8');
+      expect(jaAss).toContain('Style: Default,Noto Sans CJK JP,');
+
+      await gen.generateASS(
+        [{ word: 'Brand', start: 0.0, end: 0.8 }],
+        outAss,
+        'submagic',
+        1.0,
+        { brandPreset: { fontName: 'Inter' } }
+      );
+      const brandAss = fs.readFileSync(outAss, 'utf8');
+      expect(brandAss).toContain('Style: Default,Inter,');
+    } finally {
+      if (fs.existsSync(outAss)) fs.unlinkSync(outAss);
+    }
+  });
 });

@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { BrandPreset } from '@excerpt/clipping-core';
 import { KineticCaptionGenerator, CaptionPreset } from './kineticCaptionGenerator';
 
 export class CaptionService {
@@ -18,6 +19,8 @@ export class CaptionService {
             framingMode?: string;
             headlineText?: string;
             speakerFaces?: Array<{ x: number; y: number; width?: number; height?: number; w?: number; h?: number }>;
+            language?: string;
+            brandPreset?: Partial<BrandPreset>;
         }
     ) {
         this.kineticGenerator.generateASS(words, outputPath, preset, clipDurationSec, options);

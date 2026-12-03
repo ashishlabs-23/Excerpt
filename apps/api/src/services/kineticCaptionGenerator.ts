@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { FaceCollisionAvoidance } from './media/FaceCollisionAvoidance';
+import { getLanguagePolicy, resolveBrandPreset, BrandPreset } from '@excerpt/clipping-core';
 
 export type CaptionPreset = 'hormozi' | 'mrbeast' | 'neon' | 'minimalist' | 'submagic' | 'tiktok' | 'minimal' | 'dev_syntax' | 'aesthetic_serif';
 
@@ -85,6 +86,8 @@ export class KineticCaptionGenerator {
             framingMode?: string;
             headlineText?: string;
             speakerFaces?: Array<{ x: number; y: number; width?: number; height?: number; w?: number; h?: number }>;
+            language?: string;
+            brandPreset?: Partial<BrandPreset>;
         }
     ) {
         const normalizedPreset = (preset || 'submagic').toLowerCase();
@@ -199,7 +202,9 @@ export class KineticCaptionGenerator {
             marginV = isLandscape ? 90 : (isFitLetterbox ? 320 : (isFitHeadline ? 240 : 380));
         }
 
-        const fontName = process.env.EXCERPT_CAPTION_FONT || 'Montserrat';
+        const langPolicy = getLanguagePolicy(options?.language);
+        const brand = options?.brandPreset ? resolveBrandPreset(options.brandPreset) : null;
+        const fontName = process.env.EXCERPT_CAPTION_FONT || brand?.fontName || (langPolicy.code !== 'en' ? langPolicy.fontFallback : 'Montserrat');
         const topHeadlineStyle = options?.framingMode === 'fit_headline'
             ? `Style: TopHeadline,${fontName},48,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,8,90,90,140,1\n`
             : '';
@@ -298,9 +303,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             const currentChars = currentGroup.reduce((acc, item) => acc + item.word.length, 0);
             const nextWordChars = nextW ? nextW.word.length : 0;
 
-            const isFull = currentGroup.length >= 2
-                || currentChars >= 10
-                || (currentChars + nextWordChars > 12);
+            const maxPhraseWords = langPolicy.maxWordsPerPhrase || 2;
+            const maxPhraseChars = langPolicy.maxCharsPerLine || 12;
+            const softCharCap = Math.max(8, maxPhraseChars - 2);
+            const isFull = currentGroup.length >= maxPhraseWords
+                || currentChars >= softCharCap
+                || (currentChars + nextWordChars > maxPhraseChars);
 
             if (isGap || isFull || hasPunctuation || !nextW) {
                 phrases.push({

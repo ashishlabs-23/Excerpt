@@ -263,6 +263,10 @@ export async function processRenderJob(renderJob: any) {
                 framingMode: effectiveFraming,
                 headlineText: (effectiveFraming === 'fit_headline') ? headline : undefined,
                 speakerFaces: payload.faceData,
+                position: (payload as any).captionPosition,
+                yPercent: typeof (payload as any).captionYPercent === 'number' ? (payload as any).captionYPercent : undefined,
+                language: (payload as any).language,
+                brandPreset: (payload as any).brandPreset,
               }
             );
             hasCaptions = true;
