@@ -53,20 +53,38 @@ export class JobFinalizerService {
       acceptedClips: finalClips.map((c: any) => ({ id: c.id })),
     });
 
-    // 4. Delivery Validation Stage
-    const artifactChecks = (finalClips || []).map((c: any) => ({
-      clipId: c.id,
-      videoUrl: c.storage_path || c.video_url || '',
-      isPlayable: c.status === 'uploaded' || Boolean(c.storage_path),
-      storageVerified: Boolean(c.storage_path && c.status === 'uploaded'),
-    }));
+    // 4. Delivery Validation Stage (requires DeliveryReceipt unless explicitly relaxed in dev)
+    const requireReceipt = process.env.REQUIRE_DELIVERY_RECEIPT !== 'false';
+    const artifactChecks = (finalClips || []).map((c: any) => {
+      const receipt = c.metadata?.delivery_receipt;
+      const receiptValid = Boolean(
+        receipt &&
+        receipt.hasFtyp === true &&
+        receipt.hasVideoStream === true &&
+        Number(receipt.observedDurationSec) > 0
+      );
+      const fallbackValid = !requireReceipt && c.status === 'uploaded' && Boolean(c.storage_path);
+      return {
+        clipId: c.id,
+        videoUrl: c.storage_path || c.video_url || '',
+        isPlayable: receiptValid || fallbackValid,
+        storageVerified: receiptValid || fallbackValid,
+      };
+    });
 
     const deliveryReport = DeliveryValidator.validate(renderPlan as any, artifactChecks);
     console.log(`[JobFinalizer]: Delivery Validation Report for ${jobId} -> Pass: ${deliveryReport.pass} (${deliveryReport.playable}/${deliveryReport.scheduled} playable)`);
 
-    // 5. Final State Transition
-    if (!deliveryReport.pass) {
-      const failureReason = deliveryReport.reason || 'Delivery validation failed.';
+    // 5. Final State Transition (never allow 0-playable-clip completion or non-standard status strings)
+    const allowPartial = Boolean(payload.allowPartialDelivery);
+    const isPartial = deliveryReport.playable < deliveryReport.scheduled;
+    const finalPass = deliveryReport.pass && deliveryReport.playable > 0 && (!isPartial || allowPartial);
+
+    if (!finalPass) {
+      const failureReason =
+        deliveryReport.playable <= 0
+          ? 'Delivery validation failed: zero playable artifacts produced.'
+          : (deliveryReport.reason || `Delivery validation failed (${deliveryReport.playable}/${deliveryReport.scheduled} playable).`);
       await db.updateJob(jobId, {
         status: 'failed',
         progress: 100,
@@ -76,16 +94,13 @@ export class JobFinalizerService {
       });
       console.error(`[JobFinalizer]: ❌ Job ${jobId} failed delivery validation: ${failureReason}`);
     } else {
-      const isPartial = deliveryReport.playable < deliveryReport.scheduled;
-      const finalStatus = isPartial ? 'completed:partial' : 'completed';
-
       await db.updateJob(jobId, {
-        status: finalStatus,
+        status: 'completed',
         progress: 100,
         result: finalClips,
-        delivery_report: deliveryReport,
+        delivery_report: { ...deliveryReport, partial_delivery: isPartial },
       });
-      console.log(`[JobFinalizer]: ✅ Job ${jobId} successfully finalized as ${finalStatus}!`);
+      console.log(`[JobFinalizer]: ✅ Job ${jobId} successfully finalized as completed!`);
     }
 
     // Clean up temporary job folder once delivery validation and finalization is finished

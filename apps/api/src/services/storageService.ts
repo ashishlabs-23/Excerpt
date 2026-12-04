@@ -284,6 +284,9 @@ export class StorageService {
         });
         return signedUrl;
       } catch (err: any) {
+        if (process.env.NODE_ENV === 'production') {
+          throw new Error(`Failed to generate signed URL for ${key}: ${err?.message || 'signing error'}`);
+        }
         return `https://${this.bucket}.s3.${region}.backblazeb2.com/${key}`;
       }
     }
@@ -302,23 +305,55 @@ export class StorageService {
       }
     } catch {}
 
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error(`No signing provider available for ${key}`);
+    }
     const regionFallback = process.env.B2_REGION || "us-east-005";
     return `https://${this.bucket}.s3.${regionFallback}.backblazeb2.com/${key}`;
   }
 
+  private sanitizeStorageKey(key: string): string | null {
+    if (!key || typeof key !== 'string' || key.includes('\0')) return null;
+    const normalized = key.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!normalized || normalized.includes('..') || /^[a-zA-Z]:/.test(normalized)) {
+      return null;
+    }
+    return normalized;
+  }
+
   async getFileStream(key: string, range?: string): Promise<{ stream: NodeJS.ReadableStream; contentLength?: number; contentType?: string; contentRange?: string; statusCode?: number } | null> {
-    // 1. Local filesystem
+    const safeKey = this.sanitizeStorageKey(key);
+    if (!safeKey) {
+      return null;
+    }
+
+    // 1. Local filesystem (with path-traversal boundary check & strict Range validation)
     try {
-      const localPath = path.resolve(process.cwd(), 'temp', key);
+      const tempRoot = path.resolve(process.cwd(), 'temp');
+      const localPath = path.resolve(tempRoot, safeKey);
+      if (!localPath.startsWith(tempRoot + path.sep)) {
+        return null;
+      }
       if (fs.existsSync(localPath)) {
         const stat = fs.statSync(localPath);
         const totalSize = stat.size;
         const contentType = this.getContentType(path.extname(localPath));
 
         if (range) {
-          const parts = range.replace(/bytes=/, '').split('-');
-          const start = parseInt(parts[0], 10);
-          const end = parts[1] ? parseInt(parts[1], 10) : totalSize - 1;
+          const match = /^bytes=(\d+)-(\d*)$/.exec(range.trim());
+          if (!match) return null;
+          const start = Number(match[1]);
+          const end = match[2] ? Number(match[2]) : totalSize - 1;
+          if (
+            !Number.isFinite(start) ||
+            !Number.isFinite(end) ||
+            start < 0 ||
+            end < start ||
+            start >= totalSize ||
+            end >= totalSize
+          ) {
+            return null;
+          }
           const chunkSize = (end - start) + 1;
           const stream = fs.createReadStream(localPath, { start, end });
           return {

@@ -177,4 +177,26 @@ describe('Pipeline Fixture Matrix — Crop, Captions, Delivery & Stage-Scoped Re
     getClipsSpy.mockRestore();
     readQueueSpy.mockRestore();
   });
+
+  it('StorageService rejects path traversal keys and malformed/reversed Range headers', async () => {
+    const storage = StorageService.getInstance();
+    expect(await storage.getFileStream('../.env')).toBeNull();
+    expect(await storage.getFileStream('jobs/..\\..\\secret.txt')).toBeNull();
+
+    const relKey = `test-range-${Date.now()}.mp4`;
+    const tempDir = path.join(process.cwd(), 'temp');
+    fs.mkdirSync(tempDir, { recursive: true });
+    const testFile = path.join(tempDir, relKey);
+    fs.writeFileSync(testFile, Buffer.from('0123456789'));
+    try {
+      expect(await storage.getFileStream(relKey, 'bytes=8-2')).toBeNull(); // reversed
+      expect(await storage.getFileStream(relKey, 'bytes=99-100')).toBeNull(); // out of bounds
+      const valid = await storage.getFileStream(relKey, 'bytes=0-3');
+      expect(valid?.statusCode).toBe(206);
+      expect(valid?.contentRange).toBe('bytes 0-3/10');
+      (valid?.stream as any)?.destroy?.();
+    } finally {
+      if (fs.existsSync(testFile)) fs.unlinkSync(testFile);
+    }
+  });
 });

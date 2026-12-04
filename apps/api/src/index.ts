@@ -339,8 +339,10 @@ async function bootstrap() {
     path.resolve(process.cwd(), '../../temp/jobs'),
   ];
   const rootJobsDir = jobsCandidates.find(d => fs.existsSync(d)) || path.join(rootTempDir, 'jobs');
-  app.use('/temp', express.static(rootTempDir));
-  app.use('/jobs', express.static(rootJobsDir));
+  if (process.env.NODE_ENV === 'development' && process.env.ALLOW_DEV_STATIC_MEDIA === 'true') {
+    app.use('/temp', express.static(rootTempDir));
+    app.use('/jobs', express.static(rootJobsDir));
+  }
 
   // Routes
   app.use('/api/video', videoRoutes);

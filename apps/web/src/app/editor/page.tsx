@@ -60,6 +60,7 @@ function ClipEditorContent() {
   const [metaError, setMetaError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [isRerendering, setIsRerendering] = useState(false);
+  const [rerenderJobId, setRerenderJobId] = useState<string | null>(null);
   const [exportSuccess, setExportSuccess] = useState(false);
 
   // Playback & tool state
@@ -345,6 +346,7 @@ function ClipEditorContent() {
     setCaptionStyle('Submagic');
     setCaptionFontSize(28);
     setCaptionPosition('bottom');
+    setCaptionYPercent(78);
     setCaptionColor('');
     setCropOffset(0);
 
@@ -490,7 +492,7 @@ function ClipEditorContent() {
     setIsRerendering(true);
     try {
       const isLandscapeExport = opts.aspectRatio === '1920-1080';
-      await rerenderClip(videoData.id, {
+      const res = await rerenderClip(videoData.id, {
         trimInSec: trimIn,
         trimOutSec: trimOut,
         aspectRatio: opts.aspectRatio,
@@ -500,10 +502,12 @@ function ClipEditorContent() {
         captionYPercent,
         words: videoData.words,
       });
-      setExportSuccess(true);
-      setTimeout(() => setExportSuccess(false), 4000);
+      if (res?.renderJobId) {
+        setRerenderJobId(res.renderJobId);
+      }
     } catch (err: any) {
       console.error('Stage-scoped rerender failed:', err);
+      window.alert(err?.message || 'Stage-scoped rerender failed. Please try again.');
     } finally {
       setIsRerendering(false);
     }

@@ -1214,12 +1214,20 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
         words: words || [],
       });
 
-      // Persist authoritative PerceptionSnapshot artifact for stage-scoped re-renders & auditability
+      // Persist authoritative PerceptionSnapshot artifact with deterministic evidence checksum
       const perceptionStorageKey = `jobs/${jobId}/perception.v1.json`;
       try {
-        const snapshotBuf = Buffer.from(JSON.stringify(perceptionSnapshot), 'utf8');
+        const canonicalPayload = JSON.stringify({
+          source: perceptionSnapshot.source,
+          transcript: perceptionSnapshot.transcript,
+          scenes: perceptionSnapshot.scenes,
+          speakers: perceptionSnapshot.speakers,
+        });
+        const perceptionChecksum = crypto.createHash('sha256').update(canonicalPayload).digest('hex');
+        const snapshotBuf = Buffer.from(JSON.stringify({ ...perceptionSnapshot, checksum: perceptionChecksum }), 'utf8');
         await storage.uploadStream(Readable.from(snapshotBuf), perceptionStorageKey, 'application/json', snapshotBuf.byteLength);
         (debugData as any).perception_storage_key = perceptionStorageKey;
+        (debugData as any).perception_checksum = perceptionChecksum;
         (debugData as any).perception_schema_version = perceptionSnapshot.schemaVersion;
         (debugData as any).source_hash = videoHash || null;
         await db.updateJob(jobId, { debug_data: debugData });

@@ -1831,12 +1831,18 @@ router.post('/export-clip/:clipId', requireUserJWT, async (req: Request, res: Re
   }
 });
 
-router.get('/test-download/:clipId', async (req: Request, res: Response) => {
+router.get('/test-download/:clipId', requireUserJWT, async (req: Request, res: Response) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({ error: 'Not found' });
+  }
   const clipId = String(req.params.clipId);
 
   try {
     const clip = await fetchClipAnywhere(clipId);
     if (!clip) return res.status(404).json({ error: 'Clip not found' });
+    if (!denyUnlessOwner(getClipOwnerId(clip), req.user.id, res, 'clip')) {
+      return;
+    }
     console.log(`[VideoRoute]: Initiating TEST proxy download for clip ${clipId}`);
     await streamClipResponse(clipId, clip, req, res);
   } catch (error: any) {
