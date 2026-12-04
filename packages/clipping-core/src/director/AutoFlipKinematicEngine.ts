@@ -41,6 +41,7 @@ export interface AutoFlipConfig {
   minHoldDurationMs: number; // e.g. 800ms
   smoothingWindowMs: number; // e.g. 1000ms
   opticalScale?: number; // clamp to [1.15, 1.25], default 1.20 for dynamic vertical headroom
+  maxOcclusionMs?: number; // carry over last tracked face during brief occlusion (default 400ms)
 }
 
 export interface AutoFlipKeyframe {
@@ -71,6 +72,7 @@ export class AutoFlipKinematicEngine {
     minHoldDurationMs: 800,
     smoothingWindowMs: 1000,
     opticalScale: 1.20,
+    maxOcclusionMs: 400,
   };
 
   /**
@@ -219,8 +221,26 @@ export class AutoFlipKinematicEngine {
     const rawTargets: Array<{ timestampMs: number; centerX: number; centerY: number; faceId?: string; faceTop?: number }> = [];
 
     let previousFaceId: string | undefined;
+    let lastValidTarget: { centerX: number; centerY: number; faceId?: string; faceTop?: number } | null = null;
+    let lastFaceTimestampMs = -Infinity;
+    const maxOcclusionMs = config.maxOcclusionMs ?? 400;
+
     for (const frame of shot) {
-      const target = this.calculateIdealTarget(frame, sourceWidth, sourceHeight, config, previousFaceId);
+      let target: { centerX: number; centerY: number; faceId?: string; faceTop?: number };
+      if (
+        (!frame.faces || frame.faces.length === 0) &&
+        !frame.saliencyMapCenter &&
+        lastValidTarget &&
+        frame.timestampMs - lastFaceTimestampMs <= maxOcclusionMs
+      ) {
+        target = lastValidTarget;
+      } else {
+        target = this.calculateIdealTarget(frame, sourceWidth, sourceHeight, config, previousFaceId);
+        if (frame.faces && frame.faces.length > 0) {
+          lastValidTarget = target;
+          lastFaceTimestampMs = frame.timestampMs;
+        }
+      }
       previousFaceId = target.faceId || previousFaceId;
       rawTargets.push({
         timestampMs: frame.timestampMs,

@@ -67,36 +67,72 @@ export class ZombieSweeperService {
         }
       }
 
-      // Transition 2: stale -> queued
+      // Transition 2 & 3: stale -> failed (if retry budget exhausted) OR requeued
       const requeueThreshold = new Date(Date.now() - this.FAIL_THRESHOLD_MINUTES * 60000).toISOString();
-      const { data: toRequeueJobs } = await supabase
+      const { data: staleExpiredJobs } = await supabase
         .from('jobs')
-        .select('id, status, payload')
+        .select('id, status, payload, debug_data')
         .eq('status', 'stale')
         .lt('updated_at', requeueThreshold);
-        
-      if (toRequeueJobs && toRequeueJobs.length > 0) {
-        console.warn(`[ZombieSweeper]: Requeuing ${toRequeueJobs.length} stale jobs back to queued.`);
-        for (const job of toRequeueJobs) {
-          await supabase.from('jobs').update({ status: 'queued', locked_by: null, worker_id: null, updated_at: new Date().toISOString() }).eq('id', job.id);
+
+      if (staleExpiredJobs && staleExpiredJobs.length > 0) {
+        for (const job of staleExpiredJobs) {
+          const attempts = Number((job as any).debug_data?.zombie_requeues ?? 0);
+          if (attempts >= 2) {
+            await supabase.from('jobs').update({
+              status: 'failed',
+              failed_reason: 'Timeout: Zombie Clip Detection (Heartbeat died multiple times)',
+              updated_at: new Date().toISOString(),
+            }).eq('id', job.id).not('status', 'in', '("completed","failed","cancelled")');
+          } else {
+            await supabase.from('jobs').update({
+              status: 'queued',
+              locked_by: null,
+              worker_id: null,
+              debug_data: { ...((job as any).debug_data || {}), zombie_requeues: attempts + 1 },
+              updated_at: new Date().toISOString(),
+            }).eq('id', job.id).not('status', 'in', '("completed","failed","cancelled")');
+          }
         }
       }
 
-      // Transition 3: stale jobs that never recovered -> failed
-      const { data: toFailJobs } = await supabase
+      // Transition 3b: Idempotent Supabase waiting_render fan-in reconciliation
+      const { data: waitingParents } = await supabase
         .from('jobs')
-        .select('id')
-        .eq('status', 'stale')
-        .lt('updated_at', requeueThreshold);
-        
-      if (toFailJobs && toFailJobs.length > 0) {
-        console.warn(`[ZombieSweeper]: Failing ${toFailJobs.length} perpetually stalled jobs.`);
-        for (const job of toFailJobs) {
-          await supabase.from('jobs').update({ 
-            status: 'failed', 
-            failed_reason: 'Timeout: Zombie Clip Detection (Heartbeat died multiple times)',
-            updated_at: new Date().toISOString() 
-          }).eq('id', job.id);
+        .select('id, expected_render_count')
+        .eq('status', 'waiting_render')
+        .limit(50);
+
+      if (waitingParents && waitingParents.length > 0) {
+        for (const parent of waitingParents) {
+          const { data: children } = await supabase
+            .from('render_jobs')
+            .select('id, status')
+            .eq('job_id', parent.id);
+          const childRows = Array.isArray(children) ? children : [];
+          const expectedCount = Number((parent as any).expected_render_count ?? childRows.length);
+          if (expectedCount <= 0 && childRows.length === 0) continue;
+
+          const completedCount = childRows.filter(c => c.status === 'completed' || c.status === 'uploaded').length;
+          const failedCount = childRows.filter(c => c.status === 'failed').length;
+          const terminalCount = completedCount + failedCount;
+
+          if (terminalCount >= expectedCount && expectedCount > 0) {
+            if (completedCount > 0) {
+              await supabase.from('jobs').update({
+                status: 'completed',
+                progress: 100,
+                stage_label: 'Completed (fan-in reconciled)',
+                updated_at: new Date().toISOString(),
+              }).eq('id', parent.id).eq('status', 'waiting_render');
+            } else {
+              await supabase.from('jobs').update({
+                status: 'failed',
+                failed_reason: 'All child render jobs failed.',
+                updated_at: new Date().toISOString(),
+              }).eq('id', parent.id).eq('status', 'waiting_render');
+            }
+          }
         }
       }
 

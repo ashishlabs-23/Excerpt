@@ -3,6 +3,78 @@ import path from 'path';
 import { FaceCollisionAvoidance } from './media/FaceCollisionAvoidance';
 import { getLanguagePolicy, resolveBrandPreset, BrandPreset } from '@excerpt/clipping-core';
 
+export interface CaptionLayoutResolution {
+    alignment: 2 | 5 | 8;
+    marginV: number;
+    renderedBox: { x: number; y: number; width: number; height: number };
+    safeZone: { topY: number; bottomY: number };
+    hasFaceConflict: boolean;
+    noSafePlacement: boolean;
+}
+
+export function resolveCaptionLayout(
+    options: {
+        position?: 'bottom' | 'middle' | 'top';
+        yPercent?: number;
+        framingMode?: string;
+        speakerFaces?: Array<{ x: number; y: number; width?: number; height?: number; w?: number; h?: number }>;
+    } | undefined,
+    resX: number,
+    resY: number,
+    isLandscape: boolean
+): CaptionLayoutResolution {
+    const isFitHeadline = options?.framingMode === 'fit_headline';
+    const isFitLetterbox = options?.framingMode === 'fit_letterbox';
+    let alignment: 2 | 5 | 8 = 2;
+    let marginV = isLandscape ? 90 : (isFitLetterbox ? 320 : (isFitHeadline ? 240 : 380));
+    let hasFaceConflict = false;
+    let noSafePlacement = false;
+
+    if (options?.yPercent !== undefined && typeof options.yPercent === 'number' && !isNaN(options.yPercent)) {
+        const yClamped = Math.max(10, Math.min(90, options.yPercent));
+        marginV = Math.round(resY * (1 - yClamped / 100));
+        alignment = 2;
+    } else if (options?.position === 'top') {
+        alignment = 8;
+        marginV = isLandscape ? 80 : 220;
+    } else if (options?.position === 'middle') {
+        alignment = 5;
+        marginV = 0;
+    } else if (options?.speakerFaces && options.speakerFaces.length > 0) {
+        const normalizedFaces = options.speakerFaces.map(f => ({
+            x: f.x,
+            y: f.y,
+            width: f.width ?? f.w ?? 100,
+            height: f.height ?? f.h ?? 100,
+        }));
+        const placement = FaceCollisionAvoidance.resolvePlacement(normalizedFaces, {
+            canvasWidth: resX,
+            canvasHeight: resY,
+        });
+        hasFaceConflict = placement.hasConflict;
+        if (placement.hasConflict) {
+            const yClamped = Math.max(10, Math.min(90, placement.yPercent));
+            marginV = Math.max(20, Math.round(resY * (1 - yClamped / 100)));
+            alignment = 2;
+            // Flag explicit noSafePlacement if even adjusted placement overlaps any normalized face box
+            const boxTop = resY - marginV - 140;
+            const boxBottom = resY - marginV;
+            noSafePlacement = normalizedFaces.some(f => f.y < boxBottom && (f.y + f.height) > boxTop);
+        }
+    }
+
+    const boxHeight = 140;
+    const boxWidth = Math.max(200, resX - 160);
+    const boxY = alignment === 8 ? marginV : (alignment === 5 ? Math.round((resY - boxHeight) / 2) : Math.max(0, resY - marginV - boxHeight));
+    return {
+        alignment,
+        marginV,
+        renderedBox: { x: 80, y: boxY, width: boxWidth, height: boxHeight },
+        safeZone: { topY: isLandscape ? 60 : 180, bottomY: isLandscape ? resY - 60 : resY - 220 },
+        hasFaceConflict,
+        noSafePlacement,
+    };
+}
 export type CaptionPreset = 'hormozi' | 'mrbeast' | 'neon' | 'minimalist' | 'submagic' | 'tiktok' | 'minimal' | 'dev_syntax' | 'aesthetic_serif';
 
 export class KineticCaptionGenerator {
@@ -164,43 +236,7 @@ export class KineticCaptionGenerator {
         const resX = isLandscape ? 1920 : 1080;
         const resY = isLandscape ? 1080 : 1920;
 
-        // Apply custom vertical alignment & margin
-        let alignment = 2; // Bottom Center
-        let marginV = isLandscape ? 90 : (isFitLetterbox ? 320 : (isFitHeadline ? 240 : 380));
-
-        // Explicit overrides take precedence over automatic face-collision avoidance
-        if (options?.yPercent !== undefined && typeof options.yPercent === 'number' && !isNaN(options.yPercent)) {
-            const yClamped = Math.max(10, Math.min(90, options.yPercent));
-            // yPercent is distance from top (0% at top, 100% at bottom).
-            // MarginV with alignment 2 is distance from the bottom edge.
-            marginV = Math.round(resY * (1 - yClamped / 100));
-            alignment = 2;
-        } else if (options?.position === 'top') {
-            alignment = 8; // Top Center
-            marginV = isLandscape ? 80 : 220;
-        } else if (options?.position === 'middle') {
-            alignment = 5; // Middle Center
-            marginV = 0;
-        } else if (options?.speakerFaces && options.speakerFaces.length > 0) {
-            const normalizedFaces = options.speakerFaces.map(f => ({
-                x: f.x,
-                y: f.y,
-                width: f.width ?? f.w ?? 100,
-                height: f.height ?? f.h ?? 100,
-            }));
-            const placement = FaceCollisionAvoidance.resolvePlacement(normalizedFaces, {
-                canvasWidth: resX,
-                canvasHeight: resY,
-            });
-            if (placement.hasConflict) {
-                const yClamped = Math.max(10, Math.min(90, placement.yPercent));
-                marginV = Math.max(20, Math.round(resY * (1 - yClamped / 100)));
-                alignment = 2;
-            }
-        } else {
-            alignment = 2; // Bottom Center
-            marginV = isLandscape ? 90 : (isFitLetterbox ? 320 : (isFitHeadline ? 240 : 380));
-        }
+        const { alignment, marginV } = resolveCaptionLayout(options, resX, resY, isLandscape);
 
         const langPolicy = getLanguagePolicy(options?.language);
         const brand = options?.brandPreset ? resolveBrandPreset(options.brandPreset) : null;

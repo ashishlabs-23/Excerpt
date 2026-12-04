@@ -10,6 +10,8 @@ import {
   resolveBrandPreset,
   getLanguagePolicy,
   detectFillersAndPauses,
+  AutoFlipKinematicEngine,
+  buildDeliveryReceipt,
   createCorrelationId,
 } from '../index';
 import { AuditableEvaluation } from '../evaluation/types';
@@ -275,5 +277,38 @@ describe('Next-Level Clip Pipeline: MMR Ranking, Duration Policies & StrategyAre
     const gamingPolicy = getContentShapeDurationPolicy('gaming');
     expect(gamingPolicy.minSec).toBe(10);
     expect(gamingPolicy.maxSec).toBe(60);
+  });
+
+  test('AutoFlipKinematicEngine carries over targetSubjectId during brief occlusion <= 400ms', () => {
+    const plan = AutoFlipKinematicEngine.planReframing(
+      [
+        { timestampMs: 0, faces: [{ id: 'spk_1', bbox: { x: 200, y: 150, width: 180, height: 180 }, confidence: 0.95, mar: 0.5, isSpeaking: true }] },
+        { timestampMs: 250, faces: [] }, // brief occlusion <= 400ms
+        { timestampMs: 500, faces: [{ id: 'spk_1', bbox: { x: 210, y: 150, width: 180, height: 180 }, confidence: 0.95, mar: 0.5, isSpeaking: true }] },
+      ],
+      1920,
+      1080,
+      { targetWidth: 1080, targetHeight: 1920 }
+    );
+    expect(plan.keyframes.length).toBeGreaterThanOrEqual(2);
+    expect(plan.keyframes.every(kf => kf.targetSubjectId === 'spk_1')).toBe(true);
+
+    const receipt = buildDeliveryReceipt({
+      clipId: 'clip-1',
+      jobId: 'job-1',
+      formatProfileId: '1080-1920',
+      observedWidth: 1080,
+      observedHeight: 1920,
+      observedDurationSec: 30,
+      hasVideoStream: true,
+      hasAudioStream: true,
+      hasFtyp: true,
+      mimeType: 'video/mp4',
+      supportsRange206: true,
+      captionVerified: true,
+      thumbnailVerified: true,
+    });
+    expect(receipt.schemaVersion).toBe('1.0.0');
+    expect(receipt.validatedAt).toBeTruthy();
   });
 });

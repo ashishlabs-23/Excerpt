@@ -31,7 +31,7 @@ import { firebaseDb } from '../services/firebaseService';
 import { JobFinalizerService } from '../services/render/JobFinalizerService';
 import { StorageCapacityManager, storageCapacityManager } from '../services/StorageCapacityManager';
 import { KinematicCropService } from '../services/media/KinematicCropService';
-import { getFormatProfile, StrategyArena } from '@excerpt/clipping-core';
+import { getFormatProfile, StrategyArena, buildDeliveryReceipt, StrategyArenaResult } from '@excerpt/clipping-core';
 
 const PHASE_E_BROLL_ENABLED = process.env.ENABLE_PHASE_E_BROLL === 'true';
 const generativeVisualEngine = new GenerativeVisualEngine();
@@ -329,6 +329,7 @@ export async function processRenderJob(renderJob: any) {
       const is169 = formatProfile.id === '1920-1080';
       let effectiveFramingMode: string = (payload.framingMode as string) || (is169 ? 'widescreen' : 'smart_crop');
       let effectiveCropPlan = cropPlan;
+      let arenaDecision: StrategyArenaResult | null = null;
       if (!is169 && payload.faceData && (payload.enableKinematicCrop || payload.kinematic) && effectiveFramingMode !== 'fit_headline' && effectiveFramingMode !== 'fit_letterbox') {
         try {
           const kinematicCropService = new KinematicCropService();
@@ -368,6 +369,7 @@ export async function processRenderJob(renderJob: any) {
               continuityScore: 1.0,
             },
           ]);
+          arenaDecision = arenaResult;
 
           if (arenaResult.winningStrategy.id === 'fit_letterbox' || arenaResult.winningStrategy.id === 'ambient_blur') {
             effectiveFramingMode = arenaResult.winningStrategy.id;
@@ -419,6 +421,10 @@ export async function processRenderJob(renderJob: any) {
       const util = require('util');
       const execFileAsync = util.promisify(execFile);
       const ffprobeBin = getBinaryPath('ffprobe');
+      let probedWidth = formatProfile.width;
+      let probedHeight = formatProfile.height;
+      let probedDuration = clipDurationSec;
+      let hasAudioStream = false;
       try {
         // Verify MP4 ftyp container signature
         const fdHeader = fs.openSync(outputPath, 'r');
@@ -451,10 +457,14 @@ export async function processRenderJob(renderJob: any) {
             `Dimension check failed: expected ${formatProfile.width}x${formatProfile.height}, got ${videoStream.width}x${videoStream.height}.`
           );
         }
-        const probedDuration = Number(probe.format?.duration);
-        if (!Number.isFinite(probedDuration) || probedDuration <= 0) {
+        const probedDurationVal = Number(probe.format?.duration);
+        if (!Number.isFinite(probedDurationVal) || probedDurationVal <= 0) {
           throw new Error(`Duration check failed: invalid probed duration (${probe.format?.duration}).`);
         }
+        probedWidth = typeof videoStream.width === 'number' ? videoStream.width : formatProfile.width;
+        probedHeight = typeof videoStream.height === 'number' ? videoStream.height : formatProfile.height;
+        probedDuration = probedDurationVal;
+        hasAudioStream = streamsList.some(s => s.codec_type === 'audio');
         const streamTypes = streamsList.map(s => s.codec_type).filter(Boolean);
         console.log(
           `[RenderWorker]: Local FFprobe verified for ${clipId}: [${streamTypes.join(', ')}] ` +
@@ -517,6 +527,30 @@ export async function processRenderJob(renderJob: any) {
         throw new Error(`Post-upload delivery validation failed for ${clipId}: ${deliveryCheck.reason}`);
       }
 
+      const deliveryReceipt = buildDeliveryReceipt({
+        clipId,
+        jobId: renderJob.job_id,
+        formatProfileId: formatProfile.id,
+        observedWidth: probedWidth,
+        observedHeight: probedHeight,
+        observedDurationSec: Number(probedDuration.toFixed(3)),
+        hasVideoStream: true,
+        hasAudioStream,
+        hasFtyp: true,
+        mimeType: deliveryCheck.contentType || 'video/mp4',
+        supportsRange206: deliveryCheck.supportsRange,
+        captionVerified: hasCaptions && fs.existsSync(outputPath),
+        thumbnailVerified: fs.existsSync(thumbnailPath),
+      });
+
+      const strategyDecision = arenaDecision
+        ? {
+            winningStrategy: arenaDecision.winningStrategy.id,
+            constrained: arenaDecision.constrained,
+            rejectionReasons: arenaDecision.winningStrategy.rejectionReasons,
+          }
+        : { winningStrategy: effectiveFramingMode, constrained: false, rejectionReasons: [] };
+
       // 5. Update Clip in Local Queue & DB with Media Render Artifacts
       try {
         const queue = firebaseDb.readQueue();
@@ -538,6 +572,8 @@ export async function processRenderJob(renderJob: any) {
               caption_burned: hasCaptions,
               caption_verified: hasCaptions && fs.existsSync(outputPath),
               caption_policy: captionPolicy,
+              delivery_receipt: deliveryReceipt,
+              strategy_decision: strategyDecision,
               source_artifact: {
                 source_storage_key: (renderJob.payload as any)?.sourceStorageKey || null,
                 source_video_url: (renderJob.payload as any)?.videoUrl || null,
@@ -560,6 +596,8 @@ export async function processRenderJob(renderJob: any) {
           caption_burned: hasCaptions,
           caption_verified: hasCaptions && fs.existsSync(outputPath),
           caption_policy: captionPolicy,
+          delivery_receipt: deliveryReceipt,
+          strategy_decision: strategyDecision,
           render_artifacts: {
             video_clean_url: cleanVideoUrl,
             video_captioned_url: videoUrl,

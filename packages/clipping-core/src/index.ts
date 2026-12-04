@@ -79,6 +79,7 @@ export {
 } from './contracts/RenderPlan';
 export * from './contracts/MediaArtifact';
 export * from './contracts/ArtifactValidator';
+export * from './contracts/DeliveryReceipt';
 export * from './render/RenderPlanValidator';
 export * from './job/types';
 export * from './errors/FailureClassification';

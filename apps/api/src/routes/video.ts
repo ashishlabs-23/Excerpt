@@ -697,6 +697,24 @@ router.post('/presigned-upload-url', requireUserJWT, jobSubmissionRateLimit, asy
  * @route   POST /api/video/upload
  * @desc    Upload a local video file for processing
  */
+import { ClipRepository } from '../repositories/ClipRepository';
+
+function parseStrictAspectRatio(raw?: unknown): { ok: true; value: '9:16' | '16:9' | '1:1' } | { ok: false; error: string } {
+  if (raw === undefined || raw === null || raw === '') {
+    return { ok: true, value: '9:16' };
+  }
+  const norm = String(raw).trim();
+  if (norm === '9:16' || norm === '1080-1920') return { ok: true, value: '9:16' };
+  if (norm === '16:9' || norm === '1920-1080') return { ok: true, value: '16:9' };
+  if (norm === '1:1' || norm === '1080-1080') {
+    if (process.env.ENABLE_SQUARE_FORMAT === 'true') {
+      return { ok: true, value: '1:1' };
+    }
+    return { ok: false, error: 'Square format (1:1 / 1080-1080) is disabled in this environment.' };
+  }
+  return { ok: false, error: `Unsupported aspectRatio "${norm}". Allowed: 9:16, 1080-1920, 16:9, 1920-1080.` };
+}
+
 router.post('/upload', requireUserJWT, jobSubmissionRateLimit, upload.single('video'), async (req: Request, res: Response) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No file uploaded' });
@@ -706,8 +724,12 @@ router.post('/upload', requireUserJWT, jobSubmissionRateLimit, upload.single('vi
   const intent = (req.body.intent as string) || 'viral';
   const avoidSimilarClips = (req.body.avoidSimilarClips as string) || 'balanced';
   const generationMode = (req.body.generationMode as 'draft' | 'quality') || 'draft';
-  const rawAspect = req.body.aspectRatio || req.body.format;
-  const aspectRatio: '9:16' | '16:9' = (rawAspect === '1920-1080' || rawAspect === '16:9') ? '16:9' : '9:16';
+  const parsedAspect = parseStrictAspectRatio(req.body.aspectRatio || req.body.format);
+  if (!parsedAspect.ok) {
+    try { fs.unlinkSync(req.file.path); } catch {}
+    return res.status(400).json({ error: parsedAspect.error });
+  }
+  const aspectRatio = parsedAspect.value;
   const framingMode = (req.body.framingMode as string) || 'smart_crop';
   const captionStyle = (req.body.captionStyle as string) || (req.body.captionPreset as string) || 'submagic';
   const filePath = req.file.path;
@@ -790,6 +812,10 @@ router.post(
         }
 
         const effectiveIntent = intent || 'viral';
+        const parsedAspect = parseStrictAspectRatio(aspectRatio);
+        if (!parsedAspect.ok) {
+          return res.status(400).json({ error: parsedAspect.error });
+        }
         
         // Defensive duration policy normalization
         let rawMin = typeof incomingPolicy?.minSec === 'number' ? incomingPolicy.minSec : (typeof minDuration === 'number' ? minDuration : (effectiveIntent === 'storyteller' ? 30 : 15));
@@ -1036,107 +1062,7 @@ router.get('/clips', requireUserJWT, async (req: Request, res: Response) => {
   const userId = req.user.id || req.user.uid;
 
   try {
-    const allClips: any[] = [];
-    const seenClipIds = new Set<string>();
-
-    // 1. Fetch from active local queue first (scoped to user's jobs or userId)
-    const userJobs = await firebaseDb.listJobsForUser(userId, 50);
-    const userJobIds = new Set(userJobs.map((j: any) => j.id));
-    try {
-      const queue = firebaseDb.readQueue();
-      if (queue.clips) {
-        for (const [id, c] of Object.entries(queue.clips)) {
-          const clip: any = c;
-          const clipOwner = clip.userId || clip.user_id;
-          const clipJobId = clip.jobId || clip.job_id;
-          if (clipOwner && clipOwner !== userId) continue;
-          if (!clipOwner && clipJobId && !userJobIds.has(clipJobId)) continue;
-          const videoUrl = clip.videoUrl || clip.video_url || clip.storage_path;
-          // Ignore test fixtures, mock URLs, or invalid clips without playable media
-          if (!videoUrl || videoUrl.includes('storage.local') || id.startsWith('clip_dup_') || id.includes('test')) {
-            continue;
-          }
-          if (!seenClipIds.has(id)) {
-            seenClipIds.add(id);
-            allClips.push({
-              ...clip,
-              id: clip.id || id,
-              job_id: clipJobId,
-              video_url: videoUrl,
-              created_at: clip.createdAt || clip.created_at,
-            });
-          }
-        }
-      }
-    } catch {}
-
-    // 2. Fetch from Firestore jobs & Supabase in parallel (eliminates N+1 sequential latency)
-    const pLimit = require('p-limit');
-    const jobClipLimit = pLimit(8);
-    const db = new DatabaseService();
-
-    const [jobClipsBuckets, supaClipsResult] = await Promise.all([
-      Promise.all(
-        userJobs.map((j: any) =>
-          jobClipLimit(async () => {
-            const clips = await firebaseDb.getClipsForJob(j.id).catch(() => []);
-            return { jobRecord: j, clips: Array.isArray(clips) ? clips : [] };
-          })
-        )
-      ),
-      (async () => {
-        try {
-          const dbClips = await db.getRecentClips(userId);
-          if (Array.isArray(dbClips) && dbClips.length > 0) return dbClips;
-          const { data } = await supabase()
-            .from('clips')
-            .select('*')
-            .eq('user_id', userId)
-            .order('created_at', { ascending: false })
-            .limit(50);
-          return Array.isArray(data) ? data : [];
-        } catch {
-          return [];
-        }
-      })(),
-    ]);
-
-    for (const { jobRecord, clips } of jobClipsBuckets) {
-      for (const c of clips) {
-        const clipRecord: any = c;
-        if (clipRecord?.id && !seenClipIds.has(clipRecord.id)) {
-          seenClipIds.add(clipRecord.id);
-          allClips.push({
-            ...clipRecord,
-            job_id: clipRecord.jobId || clipRecord.job_id,
-            video_url: clipRecord.videoUrl || clipRecord.video_url,
-            created_at: clipRecord.createdAt || clipRecord.created_at,
-          });
-        }
-      }
-      const jobClipsList = Array.isArray(jobRecord.result) && jobRecord.result.length > 0
-        ? jobRecord.result
-        : (Array.isArray(jobRecord.clips) ? jobRecord.clips : []);
-      for (const c of jobClipsList) {
-        if (c?.id && !seenClipIds.has(c.id)) {
-          seenClipIds.add(c.id);
-          allClips.push(c);
-        }
-      }
-    }
-
-    // 3. Merge user-scoped DatabaseService / Supabase clips for repository parity
-    for (const c of supaClipsResult) {
-      if (c?.id && !seenClipIds.has(c.id)) {
-        seenClipIds.add(c.id);
-        allClips.push(c);
-      }
-    }
-
-    // Filter out clips that have expired under the 24-hour ephemeral policy
-    const validClips = allClips.filter(c => !isClipExpired(c));
-
-    // Sign URLs and return
+    const validClips = await ClipRepository.listClipsForUser(userId, isClipExpired);
     const signedClips = await signClips(validClips);
     return res.json(signedClips);
   } catch (error: any) {

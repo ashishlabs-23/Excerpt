@@ -3,9 +3,11 @@ import os from 'os';
 import path from 'path';
 import { Readable } from 'stream';
 import { KinematicCropService } from '../../services/media/KinematicCropService';
-import { KineticCaptionGenerator } from '../../services/kineticCaptionGenerator';
+import { KineticCaptionGenerator, resolveCaptionLayout } from '../../services/kineticCaptionGenerator';
 import { StorageService } from '../../services/storageService';
 import { ClipRerenderService } from '../../services/render/ClipRerenderService';
+import { ClipRepository } from '../../repositories/ClipRepository';
+import { firebaseDb } from '../../services/firebaseService';
 
 describe('Pipeline Fixture Matrix — Crop, Captions, Delivery & Stage-Scoped Re-Render', () => {
   it('groups multi-face detections per timestamp and sorts chronologically for two-person conversation', () => {
@@ -141,5 +143,38 @@ describe('Pipeline Fixture Matrix — Crop, Captions, Delivery & Stage-Scoped Re
     } finally {
       if (fs.existsSync(outAss)) fs.unlinkSync(outAss);
     }
+  });
+
+  it('resolveCaptionLayout computes exact renderedBox and flags noSafePlacement on full-height face overlap', () => {
+    const layout = resolveCaptionLayout(
+      { speakerFaces: [{ x: 100, y: 100, width: 880, height: 1750 }] },
+      1080,
+      1920,
+      false
+    );
+    expect(layout.hasFaceConflict).toBe(true);
+    expect(layout.noSafePlacement).toBe(true);
+    expect(layout.renderedBox.height).toBe(140);
+  });
+
+  it('ClipRepository.listClipsForUser deduplicates clips across stores', async () => {
+    const listJobsSpy = jest.spyOn(firebaseDb, 'listJobsForUser').mockResolvedValue([
+      { id: 'job-1', userId: 'u1', clips: [{ id: 'clip-a', job_id: 'job-1', video_url: 'https://cdn/clip-a.mp4' }] },
+    ] as any);
+    const getClipsSpy = jest.spyOn(firebaseDb, 'getClipsForJob').mockResolvedValue([
+      { id: 'clip-a', jobId: 'job-1', videoUrl: 'https://cdn/clip-a.mp4' },
+      { id: 'clip-b', jobId: 'job-1', videoUrl: 'https://cdn/clip-b.mp4' },
+    ] as any);
+    const readQueueSpy = jest.spyOn(firebaseDb, 'readQueue').mockReturnValue({ clips: {} } as any);
+
+    const clips = await ClipRepository.listClipsForUser('u1', () => false);
+    const ids = clips.map(c => c.id);
+    expect(ids).toContain('clip-a');
+    expect(ids).toContain('clip-b');
+    expect(ids.filter(id => id === 'clip-a')).toHaveLength(1);
+
+    listJobsSpy.mockRestore();
+    getClipsSpy.mockRestore();
+    readQueueSpy.mockRestore();
   });
 });

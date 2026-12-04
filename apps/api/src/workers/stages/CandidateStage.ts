@@ -1,4 +1,4 @@
-import { CandidateGenerator } from '../../services/intelligence/CandidateGenerator';
+import { CandidateGenerator } from '@excerpt/clipping-core';
 import { CriticEngine } from '../../services/intelligence/CriticEngine';
 import { PersonaRankingEngine } from '../../services/intelligence/PersonaRankingEngine';
 import { fallbackClipService } from '../../services/fallbackClipService';
