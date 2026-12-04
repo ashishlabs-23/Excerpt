@@ -12,6 +12,8 @@ services:
         value: production
       - key: NODE_OPTIONS
         value: --max-old-space-size=384
+      - key: EXCERPT_HW_ACCEL
+        value: cpu
       - key: PORT
         value: 8010
       # ─── Supabase (Excerpt V2) ───────────────────────────

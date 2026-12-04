@@ -92,7 +92,7 @@ export const HARDWARE_ENCODER_CONFIGS: Record<string, HardwareEncoderProfile> = 
     supportedPlatforms: ['win32', 'linux', 'darwin'],
     getArgs: (isDraft: boolean) => [
       '-c:v', 'libx264',
-      '-preset', isDraft ? 'veryfast' : 'fast',
+      '-preset', isDraft ? 'veryfast' : (process.env.NODE_ENV === 'production' ? 'veryfast' : 'fast'),
       '-threads', '0',
       '-crf', isDraft ? '22' : '18',
       '-maxrate', isDraft ? '8M' : '12M',
@@ -121,7 +121,7 @@ HARDWARE_ENCODER_CONFIGS['h264_nvenc'] = HARDWARE_ENCODER_CONFIGS.nvenc;
 HARDWARE_ENCODER_CONFIGS['h264_videotoolbox'] = HARDWARE_ENCODER_CONFIGS.videotoolbox;
 HARDWARE_ENCODER_CONFIGS['cpu'] = HARDWARE_ENCODER_CONFIGS.libx264;
 
-export const DEFAULT_HW_ACCEL = process.env.EXCERPT_HW_ACCEL || 'qsv';
+export const DEFAULT_HW_ACCEL = process.env.EXCERPT_HW_ACCEL || (process.env.NODE_ENV === 'production' ? 'cpu' : 'qsv');
 
 export const SILENCE_COMPRESSION_DEFAULTS = {
   minGapSec: 0.6,

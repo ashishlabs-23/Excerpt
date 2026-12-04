@@ -414,10 +414,11 @@ export async function processRenderJob(renderJob: any) {
         }
       }
 
+      const encodeCleanCopy = process.env.ENABLE_CLEAN_CLIP_UPLOAD === 'true';
       await processor.renderSinglePassClip({
         inputPath: videoPath,
         outputPath: outputPath,
-        cleanOutputPath: cleanOutputPath,
+        cleanOutputPath: encodeCleanCopy ? cleanOutputPath : undefined,
         start: clipStart,
         duration: clipDurationSec,
         cropPlan: (is169 || effectiveFramingMode === 'fit_headline' || effectiveFramingMode === 'fit_letterbox') ? null : effectiveCropPlan,

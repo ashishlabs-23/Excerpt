@@ -116,7 +116,7 @@ export const highQualityEncodeArgs = (mode?: GenerationMode, forcedHw?: string):
   const defaultMode: GenerationMode = process.env.RENDER_MODE === 'draft' ? 'draft' : 'quality';
   const effectiveMode: GenerationMode = (mode === 'draft' || mode === 'quality') ? mode : defaultMode;
   const isDraft = effectiveMode === 'draft';
-  let hwAccel = forcedHw ?? process.env.EXCERPT_HW_ACCEL ?? 'qsv';
+  let hwAccel = forcedHw ?? process.env.EXCERPT_HW_ACCEL ?? (process.env.NODE_ENV === 'production' ? 'cpu' : 'qsv');
 
   if (hwAccel === 'auto') {
     if (process.platform === 'win32') {
