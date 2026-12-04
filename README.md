@@ -11,6 +11,12 @@
 >    - Keep `ENABLE_CLEAN_CLIP_UPLOAD=false` (default) to halve render upload bandwidth/disk usage; upgrade Render off `plan: free` (512 MB RAM / 15m idle spin-down) for heavy 1080p/4K jobs
 > 2. **Security Cleanup**:
 >    - Rotate the Render API key (`rnd_...`) and Firebase service account key shared during setup, and re-enable `AuthGate` before opening publicly.
+>
+> ### ⚡ Quick Windows `.bat` Shortcuts
+> - `start-dev.bat` — Syncs cache and launches API (`:8010`) + Web (`:3000`) in separate windows, then opens `/dashboard`.
+> - `test-all.bat` — Runs `tsc --build`, cache sync, `test:core`, API tests, Web tests, and `test:qa`.
+> - `deploy-firebase.bat` — Builds the Next.js static export (`NEXT_PUBLIC_API_URL=https://excerpt-api.onrender.com`) and deploys to Firebase Hosting.
+> - `git-push.bat` — Pushes `master` to `origin/master` using Git's OpenSSL TLS backend.
 
 <div align="center">
 
