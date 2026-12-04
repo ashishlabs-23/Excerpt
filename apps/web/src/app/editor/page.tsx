@@ -7,7 +7,7 @@ import { EditorSidebar, ExportOptions, FramingMode } from '@/components/EditorSi
 import { VideoPlayer } from '@/components/VideoPlayer';
 import { Timeline } from '@/components/Timeline';
 import { TranscriptView } from '@/components/TranscriptView';
-import { authFetch, exportCustomClip, getClipPlayUrl } from '@/lib/api';
+import { authFetch, exportCustomClip, getClipPlayUrl, rerenderClip } from '@/lib/api';
 import { AuthGate } from '@/components/AuthGate';
 import {
   Scissors, ArrowLeft, AlertCircle, Loader2, ChevronDown, Film,
@@ -58,6 +58,7 @@ function ClipEditorContent() {
   const [isLoadingMeta, setIsLoadingMeta] = useState(false);
   const [metaError, setMetaError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [isRerendering, setIsRerendering] = useState(false);
   const [exportSuccess, setExportSuccess] = useState(false);
 
   // Playback & tool state
@@ -474,6 +475,30 @@ function ClipEditorContent() {
     }
   }, [videoData, captionsEnabled, trimIn, trimOut, excludedWordIndices, captionStyle, captionFontSize, captionPosition, captionYPercent, captionColor, cropOffset, framingMode]);
 
+  const handleStageRerender = useCallback(async (opts: ExportOptions) => {
+    if (!videoData?.id) return;
+    setIsRerendering(true);
+    try {
+      const isLandscapeExport = opts.aspectRatio === '1920-1080';
+      await rerenderClip(videoData.id, {
+        trimInSec: trimIn,
+        trimOutSec: trimOut,
+        aspectRatio: opts.aspectRatio,
+        framingMode: isLandscapeExport ? 'widescreen' : (opts.framingMode || framingMode),
+        captionPreset: captionStyle,
+        captionPosition,
+        captionYPercent,
+        words: videoData.words,
+      });
+      setExportSuccess(true);
+      setTimeout(() => setExportSuccess(false), 4000);
+    } catch (err: any) {
+      console.error('Stage-scoped rerender failed:', err);
+    } finally {
+      setIsRerendering(false);
+    }
+  }, [videoData?.id, videoData?.words, trimIn, trimOut, framingMode, captionStyle, captionPosition, captionYPercent]);
+
   const clipDuration = videoData ? videoData.endTime - videoData.startTime : 0;
 
   // Calculate readiness score
@@ -546,7 +571,7 @@ function ClipEditorContent() {
                 )}
                 <div className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
-                  <span className="text-[9px] text-slate-400 font-black uppercase tracking-widest">Studio Mode</span>
+                  <span className="text-[9px] text-slate-400 font-black uppercase tracking-widest">Review &amp; Export</span>
                 </div>
               </div>
 
@@ -835,6 +860,8 @@ function ClipEditorContent() {
 
               onExport={handleExport}
               isExporting={isExporting}
+              onRerender={handleStageRerender}
+              isRerendering={isRerendering}
               clipId={videoData?.id || undefined}
               words={videoData?.words}
               clipMeta={{
@@ -938,6 +965,8 @@ function ClipEditorContent() {
 
                   onExport={handleExport}
                   isExporting={isExporting}
+                  onRerender={handleStageRerender}
+                  isRerendering={isRerendering}
                   clipId={videoData?.id || undefined}
                   words={videoData?.words}
                   clipMeta={{

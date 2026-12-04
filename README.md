@@ -8,6 +8,7 @@
 >    - Rotate & update failing API keys (`.env` returned HTTP 400/401): `GEMINI_API_KEY` / `GOOGLE_AI_API_KEY`, `ELEVENLABS_API_KEY`, `GOOGLE_TTS_API_KEY`
 >    - Add `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` (and enable Firestore in Firebase Console if using Firestore)
 >    - Ensure no Windows `FFMPEG_PATH` / `FFPROBE_PATH` values are set on Render Linux
+>    - Keep `ENABLE_CLEAN_CLIP_UPLOAD=false` (default) to halve render upload bandwidth/disk usage; upgrade Render off `plan: free` (512 MB RAM / 15m idle spin-down) for heavy 1080p/4K jobs
 > 2. **Security Cleanup**:
 >    - Rotate the Render API key (`rnd_...`) and Firebase service account key shared during setup, and re-enable `AuthGate` before opening publicly.
 

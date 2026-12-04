@@ -35,6 +35,8 @@ interface EditorSidebarProps {
 
   onExport: (opts: ExportOptions) => void;
   isExporting: boolean;
+  onRerender?: (opts: ExportOptions) => Promise<void> | void;
+  isRerendering?: boolean;
   clipId?: string;
   words?: Array<{ word: string; start: number; end: number }>;
   clipMeta?: {
@@ -82,6 +84,7 @@ const FRAMING_PRESETS: {
   name: string;
   tag: string;
   desc: string;
+  available?: boolean;
   accent: string;
   accentBg: string;
   preview: string;
@@ -118,6 +121,7 @@ const FRAMING_PRESETS: {
     name: 'Split Stack',
     tag: 'Gaming / IRL',
     desc: 'Facecam stacked on top of gameplay. 30% face / 70% game — the classic streaming layout.',
+    available: false,
     accent: 'text-violet-400',
     accentBg: 'bg-violet-500/10 border-violet-500/40',
     preview: '🎮',
@@ -127,6 +131,7 @@ const FRAMING_PRESETS: {
     name: 'Ambient Blur',
     tag: 'Cinematic',
     desc: 'Full-bleed blurred background fills the frame. Foreground video centered and crisp — no black bars.',
+    available: false,
     accent: 'text-sky-400',
     accentBg: 'bg-sky-500/10 border-sky-500/40',
     preview: '🌫️',
@@ -136,6 +141,7 @@ const FRAMING_PRESETS: {
     name: 'Face Focus',
     tag: 'Podcast / Sports',
     desc: 'Tight dynamic zoom on the speaker\'s face. Auto punch-in on emotion peaks.',
+    available: false,
     accent: 'text-amber-400',
     accentBg: 'bg-amber-500/10 border-amber-500/40',
     preview: '🔍',
@@ -170,6 +176,8 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
   bRollSegmentCount = 0,
   onExport,
   isExporting,
+  onRerender,
+  isRerendering = false,
   clipId,
   words = [],
   clipMeta,
@@ -362,7 +370,7 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
           <Sparkles size={14} className="text-primary" aria-hidden="true" />
           <h2 className="text-sm font-black text-[#e0e5f6] uppercase tracking-widest">Clip Studio</h2>
         </div>
-        <p className="text-[9px] text-slate-400 uppercase tracking-widest font-semibold">Production-Grade Video Suite</p>
+          <p className="text-[9px] text-slate-400 uppercase tracking-widest font-semibold">Review, refine, export</p>
       </div>
 
       {/* Tab Selectors */}
@@ -528,7 +536,7 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
 
             {/* AI Settings */}
             <div className="space-y-5">
-              <div className="text-[9px] text-slate-400 font-black uppercase tracking-[0.2em]">AI Refinement</div>
+              <div className="text-[9px] text-slate-400 font-black uppercase tracking-[0.2em]">Clip settings</div>
               
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
@@ -810,11 +818,14 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
                   <button
                     key={preset.id}
                     type="button"
-                    onClick={() => onChangeFramingMode(preset.id)}
+                    onClick={() => preset.available !== false && onChangeFramingMode(preset.id)}
+                    disabled={preset.available === false}
                     className={`w-full p-3.5 rounded-xl border text-left transition-all flex items-start gap-3 ${
                       framingMode === preset.id
                         ? `${preset.accentBg} shadow-md`
-                        : 'bg-[#111827] border-[#1f2937] hover:border-slate-500'
+                        : preset.available === false
+                          ? 'bg-[#111827]/60 border-[#1f2937] opacity-60 cursor-not-allowed'
+                          : 'bg-[#111827] border-[#1f2937] hover:border-slate-500'
                     }`}
                   >
                     <span className="text-xl mt-0.5 shrink-0" aria-hidden="true">{preset.preview}</span>
@@ -830,6 +841,9 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
                         }`}>{preset.tag}</span>
                         {framingMode === preset.id && (
                           <span className="ml-auto text-[9px] font-black text-emerald-400">✓ ACTIVE</span>
+                        )}
+                        {preset.available === false && (
+                          <span className="ml-auto text-[8px] font-black uppercase tracking-wider text-slate-500">Coming soon</span>
                         )}
                       </div>
                       <p className="text-[9px] text-slate-300 mt-1 leading-relaxed">{preset.desc}</p>
@@ -955,7 +969,7 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
             {/* Readiness Checklist */}
             <div className="space-y-3">
               <div className="text-[9px] text-slate-400 font-black uppercase tracking-[0.2em] flex items-center justify-between">
-                <span>Publishing Readiness</span>
+                <span>Export readiness</span>
                 <span className="text-xs font-bold text-emerald-400">{readinessScore}%</span>
               </div>
 
@@ -1021,7 +1035,7 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
                   <Share2 size={11} aria-hidden="true" />
                   1-Click Social Metadata Copy
                 </span>
-                <span className="text-[9px] font-bold text-primary">Viral Ready</span>
+                <span className="text-[9px] font-bold text-primary">Copy-ready</span>
               </div>
 
               <div className="space-y-2">
@@ -1150,13 +1164,24 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
             Rendering cuts & subtitles — download will start automatically...
           </p>
         )}
-
+        {onRerender && clipId && (
+          <Button
+            variant="outline"
+            onClick={() => onRerender({ aspectRatio, quality, format: 'mp4', framingMode, cropOffset })}
+            disabled={isRerendering || isExporting}
+            className="w-full h-10 rounded-2xl border-emerald-500/30 text-emerald-300 hover:text-white hover:bg-emerald-500/10 flex items-center justify-center gap-2 font-black text-[9px] tracking-widest uppercase transition-all"
+          >
+            {isRerendering ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Zap size={14} aria-hidden="true" />}
+            {isRerendering ? 'Queueing Fast Re-Render...' : 'Fast Re-Render to Gallery (Cached)'}
+          </Button>
+        )}
         <Button
           variant="outline"
+          disabled
           className="w-full h-10 rounded-2xl border-[#1a2235] text-slate-300 hover:text-white hover:bg-white/5 hover:border-white/10 flex items-center justify-center gap-2 font-black text-[9px] tracking-widest uppercase transition-all"
         >
           <Share2 size={14} aria-hidden="true" />
-          Publish Instantly
+          Publishing integration coming soon
         </Button>
       </div>
     </aside>

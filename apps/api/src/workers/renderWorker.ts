@@ -499,9 +499,10 @@ export async function processRenderJob(renderJob: any) {
       const cleanStorageKey = `jobs/${renderJob.job_id}/${clipId}-clean.mp4`;
       const thumbStorageKey = `jobs/${renderJob.job_id}/${clipId}.jpg`;
 
+      const uploadClean = process.env.ENABLE_CLEAN_CLIP_UPLOAD === 'true' && fs.existsSync(cleanOutputPath);
       const uploadTasks: [Promise<string>, Promise<string | undefined>, Promise<string>] = [
         storage.uploadFile(outputPath, storageKey),
-        fs.existsSync(cleanOutputPath)
+        uploadClean
           ? storage.uploadFile(cleanOutputPath, cleanStorageKey)
           : Promise.resolve(undefined),
         storage.uploadFile(thumbnailPath, thumbStorageKey)
