@@ -2246,4 +2246,73 @@ router.post('/clips/:clipId/rerender', requireUserJWT, jobSubmissionRateLimit, a
   }
 });
 
+router.post('/jobs/:jobId/query-moments', requireUserJWT, async (req: Request, res: Response) => {
+  const jobId = String(req.params.jobId);
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 240) : '';
+  if (!prompt) {
+    return res.status(400).json({ error: 'prompt is required' });
+  }
+
+  try {
+    const db = new DatabaseService();
+    let job: any = null;
+    try {
+      const { data } = await db.getSupabase().from('jobs').select('*').eq('id', jobId).single();
+      job = data;
+    } catch {}
+    if (!job) {
+      job = await firebaseDb.getJob(jobId);
+    }
+    if (!job) {
+      return res.status(404).json({ error: 'Job not found' });
+    }
+    if (!denyUnlessOwner(job.user_id || job.userId, req.user.id, res, 'job')) {
+      return;
+    }
+
+    const { MomentQueryMatcher, parseMomentPrompt, createCorrelationId } = require('@excerpt/clipping-core');
+    const query = parseMomentPrompt(prompt);
+    const clips: any[] = Array.isArray(job.result) && job.result.length > 0
+      ? job.result
+      : (Array.isArray(job.clips) ? job.clips : []);
+
+    const evals = clips.map((c: any, idx: number) => ({
+      correlationId: createCorrelationId('query-moments'),
+      candidateId: c.id || `clip-${idx}`,
+      timestamp: new Date().toISOString(),
+      candidate: {
+        candidateId: c.id || `clip-${idx}`,
+        startMs: Math.round((c.start_time ?? c.startTime ?? 0) * 1000),
+        endMs: Math.round((c.end_time ?? c.endTime ?? 30) * 1000),
+        durationMs: Math.max(1000, Math.round(((c.end_time ?? c.endTime ?? 30) - (c.start_time ?? c.startTime ?? 0)) * 1000)),
+        hook: Number(c.viral_score ?? c.score ?? 70) / 100,
+        storyCompleteness: 0.8,
+        emotion: 0.7,
+        visualInterest: 0.7,
+        topic: 0.8,
+        speakerContext: 0.8,
+        confidence: 0.9,
+        evidence: [],
+        boundaryHints: { start: '', end: '' },
+        whySelected: [c.title || '', c.summary || ''].filter(Boolean),
+        text: [c.title, c.summary, c.transcript].filter(Boolean).join(' '),
+      },
+      debateTrail: { evaluations: [], compositeScore: Number(c.viral_score ?? c.score ?? 70) / 100 },
+      judgeDecision: { finalScore: Number(c.viral_score ?? c.score ?? 70) / 100, confidence: 0.9, accept: true, fallbackUsed: false },
+    }));
+
+    const matches = MomentQueryMatcher.filterAndRank(evals, query).map((m: any) => ({
+      candidateId: m.match.candidateId,
+      relevanceScore: m.match.relevanceScore,
+      matchedKeywords: m.match.matchedKeywords,
+      durationMatched: m.match.durationMatched,
+    }));
+
+    return res.json({ jobId, query, matches });
+  } catch (err: any) {
+    console.error('[VideoRoute]: query-moments failed:', err);
+    return res.status(500).json({ error: 'Failed to query moments' });
+  }
+});
+
 export default router;

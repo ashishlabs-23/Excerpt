@@ -9,6 +9,7 @@ import {
   parseMomentPrompt,
   resolveBrandPreset,
   getLanguagePolicy,
+  detectFillersAndPauses,
   createCorrelationId,
 } from '../index';
 import { AuditableEvaluation } from '../evaluation/types';
@@ -253,5 +254,26 @@ describe('Next-Level Clip Pipeline: MMR Ranking, Duration Policies & StrategyAre
 
     const jaPolicy = getLanguagePolicy('ja');
     expect(jaPolicy.maxCharsPerLine).toBe(10);
+  });
+
+  test('detectFillersAndPauses detects language fillers and long pauses', () => {
+    const analysis = detectFillersAndPauses(
+      [
+        { word: 'Um,', start: 0.0, end: 0.3 },
+        { word: 'actually', start: 0.35, end: 0.7 },
+        { word: 'here', start: 1.5, end: 1.8 },
+        { word: 'is', start: 1.8, end: 2.0 },
+        { word: 'why.', start: 2.0, end: 2.4 },
+      ],
+      { language: 'en', minPauseSec: 0.6 }
+    );
+    expect(analysis.fillerIndices).toEqual([0, 1]);
+    expect(analysis.pauseRanges).toHaveLength(1);
+    expect(analysis.pauseRanges[0].durationSec).toBeCloseTo(0.8, 2);
+    expect(analysis.keptWords.map(w => w.word)).toEqual(['here', 'is', 'why.']);
+
+    const gamingPolicy = getContentShapeDurationPolicy('gaming');
+    expect(gamingPolicy.minSec).toBe(10);
+    expect(gamingPolicy.maxSec).toBe(60);
   });
 });

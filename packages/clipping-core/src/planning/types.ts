@@ -262,7 +262,7 @@ export const DURATION_PROFILE_TARGETS = {
   storyTargetSec: 55,
 } as const;
 
-export type ContentShape = 'insight' | 'story' | 'tutorial' | 'debate' | 'sports_highlight';
+export type ContentShape = 'insight' | 'story' | 'tutorial' | 'debate' | 'sports_highlight' | 'gaming' | 'screen_demo';
 export type PlatformDurationCap = 'tiktok_60' | 'reels_90' | 'shorts_180' | 'landscape_long';
 
 export const PLATFORM_DURATION_CAPS_SEC: Record<PlatformDurationCap, number> = {
@@ -312,6 +312,22 @@ export const CONTENT_SHAPE_DURATION_POLICIES: Record<ContentShape, ClipDurationP
     hardMaxSec: 90,
     toleranceSec: 4,
     priority: 'hook',
+  },
+  gaming: {
+    minSec: 10,
+    targetSec: 25,
+    maxSec: 60,
+    hardMaxSec: 90,
+    toleranceSec: 4,
+    priority: 'hook',
+  },
+  screen_demo: {
+    minSec: 20,
+    targetSec: 45,
+    maxSec: 90,
+    hardMaxSec: 180,
+    toleranceSec: 5,
+    priority: 'insight',
   },
 };
 

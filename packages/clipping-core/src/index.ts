@@ -91,4 +91,5 @@ export * from './project/ClipBundle';
 export * from './project/PublicationPlan';
 export * from './project/BrandPreset';
 export * from './captions/LanguagePolicy';
+export * from './captions/FillerAndPauseDetector';
 export * from './ranking/MomentQueryMatcher';

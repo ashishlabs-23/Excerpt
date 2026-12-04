@@ -8,6 +8,7 @@ import { VideoPlayer } from '@/components/VideoPlayer';
 import { Timeline } from '@/components/Timeline';
 import { TranscriptView } from '@/components/TranscriptView';
 import { authFetch, exportCustomClip, getClipPlayUrl, rerenderClip } from '@/lib/api';
+import { detectFillersAndPauses } from '@excerpt/clipping-core';
 import { AuthGate } from '@/components/AuthGate';
 import {
   Scissors, ArrowLeft, AlertCircle, Loader2, ChevronDown, Film,
@@ -401,6 +402,15 @@ function ClipEditorContent() {
     });
   }, [videoData?.words, trimIn, trimOut, pushSnapshot]);
 
+  const handleRemoveFillers = useCallback(() => {
+    if (!videoData?.words || videoData.words.length === 0) return;
+    const { fillerIndices } = detectFillersAndPauses(videoData.words);
+    if (fillerIndices.length === 0) return;
+    const next = new Set(excludedWordIndices);
+    fillerIndices.forEach((idx) => next.add(idx));
+    setExcludedWordIndices(next);
+    pushSnapshot(videoData.words, next, trimIn, trimOut);
+  }, [videoData?.words, excludedWordIndices, trimIn, trimOut, pushSnapshot]);
   const handleSetExcludedWords = useCallback((next: Set<number>) => {
     setExcludedWordIndices(next);
     if (videoData?.words) {
@@ -684,6 +694,18 @@ function ClipEditorContent() {
               </button>
             )}
 
+            {videoData?.words && videoData.words.length > 0 && (
+              <button
+                type="button"
+                onClick={handleRemoveFillers}
+                aria-label="Exclude filler words (um, uh, like)"
+                className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-amber-500/15 border border-white/10 hover:border-amber-500/40 text-amber-300 text-xs font-bold transition-all"
+                title="One-click exclude filler words (um, uh, like, actually)"
+              >
+                <Zap size={12} aria-hidden="true" />
+                <span className="text-[10px]">Remove Fillers</span>
+              </button>
+            )}
             {/* Quick Caption Toggle in Header */}
             <button
               type="button"

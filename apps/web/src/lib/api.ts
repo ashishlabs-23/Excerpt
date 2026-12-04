@@ -278,6 +278,30 @@ export async function rerenderClip(
   return data;
 }
 
+export async function queryJobMoments(
+  jobId: string,
+  prompt: string
+): Promise<{
+  jobId: string;
+  matches: Array<{
+    candidateId: string;
+    relevanceScore: number;
+    matchedKeywords: string[];
+    durationMatched: boolean;
+  }>;
+}> {
+  const response = await authFetch(`/api/video/jobs/${jobId}/query-moments`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.error || `Query moments failed (HTTP ${response.status})`);
+  }
+  return data;
+}
+
 export interface PlatformSocialMetadata {
   headline: string;
   caption: string;
