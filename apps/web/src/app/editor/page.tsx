@@ -513,6 +513,25 @@ function ClipEditorContent() {
     }
   }, [videoData?.id, videoData?.words, trimIn, trimOut, framingMode, captionStyle, captionPosition, captionYPercent]);
 
+  useEffect(() => {
+    if (!rerenderJobId || !videoData?.id) return;
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await authFetch(`/api/video/clips`);
+        if (!res.ok || cancelled) return;
+        const list = await res.json();
+        const updated = Array.isArray(list) ? list.find((c: any) => c.id === videoData.id) : null;
+        if (updated?.metadata?.delivery_receipt && !cancelled) {
+          setRerenderJobId(null);
+          setExportSuccess(true);
+          window.setTimeout(() => setExportSuccess(false), 4000);
+        }
+      } catch {}
+    }, 4000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [rerenderJobId, videoData?.id]);
+
   const clipDuration = videoData ? videoData.endTime - videoData.startTime : 0;
 
   // Calculate readiness score

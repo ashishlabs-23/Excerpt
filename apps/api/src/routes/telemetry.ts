@@ -10,6 +10,7 @@
 
 import { Router, Request, Response } from 'express';
 import { circuitBreakerRegistry } from '../infrastructure/CircuitBreaker';
+import { requireUserJWT } from '../middleware/auth';
 
 const router: Router = Router();
 
@@ -38,15 +39,26 @@ interface TelemetryPayload {
  * POST /api/telemetry
  * Accepts batched client-side telemetry events.
  */
-router.post('/', (req: Request, res: Response) => {
+router.post('/', requireUserJWT, (req: Request, res: Response) => {
   try {
+    const rawSize = Buffer.byteLength(JSON.stringify(req.body || {}), 'utf8');
+    if (rawSize > 16 * 1024) {
+      return res.status(413).json({ error: 'Telemetry payload exceeds 16KB limit' });
+    }
     const body = req.body as TelemetryPayload;
 
-    if (!body || !Array.isArray(body.events)) {
-      return res.status(400).json({ error: 'Missing events array' });
+    if (!body || !Array.isArray(body.events) || body.events.length > 50) {
+      return res.status(400).json({ error: 'Invalid events array (max 50 events)' });
     }
 
-    const events = body.events.filter(e => ALLOWED_TYPES.has(e.type));
+    const events = body.events
+      .filter(e => e && typeof e.type === 'string' && ALLOWED_TYPES.has(e.type))
+      .map(e => ({
+        type: e.type,
+        name: typeof e.name === 'string' ? e.name.slice(0, 80) : undefined,
+        value: typeof e.value === 'number' && Number.isFinite(e.value) ? e.value : undefined,
+        path: typeof e.path === 'string' ? e.path.slice(0, 160) : undefined,
+      }));
 
     if (events.length === 0) {
       return res.status(204).send();
@@ -78,7 +90,7 @@ router.post('/', (req: Request, res: Response) => {
  * GET /api/telemetry/circuit-breakers
  * Returns current state of all registered circuit breakers (admin use).
  */
-router.get('/circuit-breakers', (_req: Request, res: Response) => {
+router.get('/circuit-breakers', requireUserJWT, (_req: Request, res: Response) => {
   const metrics = circuitBreakerRegistry.getAllMetrics();
   return res.json({
     timestamp: new Date().toISOString(),
@@ -90,7 +102,7 @@ router.get('/circuit-breakers', (_req: Request, res: Response) => {
  * POST /api/telemetry/circuit-breakers/:name/reset
  * Force-resets a named circuit breaker (admin / on-call use only).
  */
-router.post('/circuit-breakers/:name/reset', (req: Request, res: Response) => {
+router.post('/circuit-breakers/:name/reset', requireUserJWT, (req: Request, res: Response) => {
   const name = String(req.params.name);
   try {
     circuitBreakerRegistry.reset(name);

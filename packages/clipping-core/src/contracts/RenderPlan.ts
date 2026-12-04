@@ -234,8 +234,8 @@ export function createRenderPlan(params: {
     renderJobs,
     expectedArtifacts,
     deliveryPolicy: {
-      allowPartialDelivery: deliveryPolicy.allowPartialDelivery ?? true,
-      minSuccessfulClips: deliveryPolicy.minSuccessfulClips ?? Math.min(1, acceptedClips.length),
+      allowPartialDelivery: deliveryPolicy.allowPartialDelivery ?? false,
+      minSuccessfulClips: deliveryPolicy.minSuccessfulClips ?? acceptedClips.length,
     },
     captionPolicy: effectiveCaptionPolicy,
     createdAt: new Date().toISOString(),

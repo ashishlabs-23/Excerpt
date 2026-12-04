@@ -49,11 +49,13 @@ export class DeliveryValidator {
     ).length;
 
     const minRequired = plan.deliveryPolicy.minSuccessfulClips;
-    const pass = playable >= minRequired;
+    const pass = playable > 0 && playable >= minRequired;
 
     let reason: string | undefined;
     if (!pass) {
-      reason = `Delivery validation failed: playable clips (${playable}) is below minimum required (${minRequired}) out of ${scheduled} scheduled.`;
+      reason = playable <= 0
+        ? `Delivery validation failed: zero playable clips produced out of ${scheduled} scheduled.`
+        : `Delivery validation failed: playable clips (${playable}) is below minimum required (${minRequired}) out of ${scheduled} scheduled.`;
     }
 
     return {
