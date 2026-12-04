@@ -1070,23 +1070,48 @@ router.get('/clips', requireUserJWT, async (req: Request, res: Response) => {
       }
     } catch {}
 
-    // 2. Fetch from Firestore jobs
-    const jobs = userJobs;
-    for (const j of jobs) {
-      const jobRecord: any = j;
-      const clips = await firebaseDb.getClipsForJob(j.id);
-      if (clips && clips.length > 0) {
-        for (const c of clips) {
-          const clipRecord: any = c;
-          if (!seenClipIds.has(clipRecord.id)) {
-            seenClipIds.add(clipRecord.id);
-            allClips.push({
-              ...clipRecord,
-              job_id: clipRecord.jobId || clipRecord.job_id,
-              video_url: clipRecord.videoUrl || clipRecord.video_url,
-              created_at: clipRecord.createdAt || clipRecord.created_at,
-            });
-          }
+    // 2. Fetch from Firestore jobs & Supabase in parallel (eliminates N+1 sequential latency)
+    const pLimit = require('p-limit');
+    const jobClipLimit = pLimit(8);
+    const db = new DatabaseService();
+
+    const [jobClipsBuckets, supaClipsResult] = await Promise.all([
+      Promise.all(
+        userJobs.map((j: any) =>
+          jobClipLimit(async () => {
+            const clips = await firebaseDb.getClipsForJob(j.id).catch(() => []);
+            return { jobRecord: j, clips: Array.isArray(clips) ? clips : [] };
+          })
+        )
+      ),
+      (async () => {
+        try {
+          const dbClips = await db.getRecentClips(userId);
+          if (Array.isArray(dbClips) && dbClips.length > 0) return dbClips;
+          const { data } = await supabase()
+            .from('clips')
+            .select('*')
+            .eq('user_id', userId)
+            .order('created_at', { ascending: false })
+            .limit(50);
+          return Array.isArray(data) ? data : [];
+        } catch {
+          return [];
+        }
+      })(),
+    ]);
+
+    for (const { jobRecord, clips } of jobClipsBuckets) {
+      for (const c of clips) {
+        const clipRecord: any = c;
+        if (clipRecord?.id && !seenClipIds.has(clipRecord.id)) {
+          seenClipIds.add(clipRecord.id);
+          allClips.push({
+            ...clipRecord,
+            job_id: clipRecord.jobId || clipRecord.job_id,
+            video_url: clipRecord.videoUrl || clipRecord.video_url,
+            created_at: clipRecord.createdAt || clipRecord.created_at,
+          });
         }
       }
       const jobClipsList = Array.isArray(jobRecord.result) && jobRecord.result.length > 0
@@ -1100,34 +1125,13 @@ router.get('/clips', requireUserJWT, async (req: Request, res: Response) => {
       }
     }
 
-    // 3. Always merge user-scoped DatabaseService / Supabase clips for repository parity
-    try {
-      const db = new DatabaseService();
-      const dbClips = await db.getRecentClips(userId);
-      if (Array.isArray(dbClips) && dbClips.length > 0) {
-        for (const c of dbClips) {
-          if (c?.id && !seenClipIds.has(c.id)) {
-            seenClipIds.add(c.id);
-            allClips.push(c);
-          }
-        }
-      } else {
-        const { data } = await supabase()
-          .from('clips')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false })
-          .limit(50);
-        if (data) {
-          for (const c of data) {
-            if (!seenClipIds.has(c.id)) {
-              seenClipIds.add(c.id);
-              allClips.push(c);
-            }
-          }
-        }
+    // 3. Merge user-scoped DatabaseService / Supabase clips for repository parity
+    for (const c of supaClipsResult) {
+      if (c?.id && !seenClipIds.has(c.id)) {
+        seenClipIds.add(c.id);
+        allClips.push(c);
       }
-    } catch {}
+    }
 
     // Filter out clips that have expired under the 24-hour ephemeral policy
     const validClips = allClips.filter(c => !isClipExpired(c));

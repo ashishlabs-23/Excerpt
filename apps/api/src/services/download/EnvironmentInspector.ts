@@ -16,9 +16,14 @@ export interface EnvironmentSnapshot {
 
 export class EnvironmentInspector {
   private static cache: EnvironmentSnapshot | null = null;
+  private static cachedAtMs = 0;
 
   public static async getSnapshot(): Promise<EnvironmentSnapshot> {
-    if (this.cache) return this.cache;
+    const isDegraded =
+      this.cache && (this.cache.ffmpegVersion === 'unknown' || this.cache.ytDlpVersion === 'unknown');
+    if (this.cache && (!isDegraded || Date.now() - this.cachedAtMs < 30_000)) {
+      return this.cache;
+    }
 
     const [ytDlpVersion, ffmpegVersion, pythonVersion] = await Promise.all([
       this.getCommandOutput(getBinaryPath('yt-dlp'), ['--version']),
@@ -40,12 +45,13 @@ export class EnvironmentInspector {
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
     };
 
+    this.cachedAtMs = Date.now();
     return this.cache;
   }
 
   private static getCommandOutput(bin: string, args: string[]): Promise<string> {
     return new Promise((resolve) => {
-      execFile(bin, args, { timeout: 5000 }, (err, stdout) => {
+      execFile(bin, args, { timeout: 8000 }, (err, stdout) => {
         if (err) return resolve('unknown');
         resolve(stdout.trim());
       });
