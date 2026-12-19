@@ -67,7 +67,9 @@ export class CandidateStage implements PipelineStage<CandidateInput, CandidateOu
       if (storyGraph?.stories && Array.isArray(storyGraph.stories) && storyGraph.stories.length > 0) {
         console.log(`[CandidateStage]: 🎬 Generating Candidates from StoryGraph & Executing Critic...`);
         for (const story of storyGraph.stories) {
-          this.candidateGenerator.generateCandidates(story);
+          this.candidateGenerator.generateCandidates(story, {
+            sourceDurationSec: sourceDuration > 0 ? sourceDuration : undefined,
+          });
           const initialCount = story.candidate_ranges?.length || 0;
           story.candidate_ranges = (story.candidate_ranges || []).filter((candidate: any) => {
             const criticResult = this.criticEngine.evaluateCandidate(candidate, story, graph);
@@ -115,7 +117,21 @@ export class CandidateStage implements PipelineStage<CandidateInput, CandidateOu
             intent as any,
             excludedZones
           );
-          generationMode = 'ai';
+          if (!Array.isArray(candidates) || candidates.length === 0) {
+            console.warn(`[CandidateStage]: AI detection returned 0 clips, falling back to heuristic.`);
+            candidates = heuristicCandidates.length > 0
+              ? heuristicCandidates.slice(0, numClips)
+              : fallbackClipService.detectClips({
+                  segments,
+                  videoUrl,
+                  numClips,
+                  totalDuration: sourceDuration,
+                  excludedZones,
+                });
+            generationMode = 'heuristic';
+          } else {
+            generationMode = 'ai';
+          }
         } catch (aiErr: any) {
           console.warn(`[CandidateStage]: AI detection failed, falling back to heuristic: ${aiErr.message}`);
           candidates = heuristicCandidates.length > 0

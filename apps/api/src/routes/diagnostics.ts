@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { DatabaseService } from '../services/supabaseService';
 import { adminAuth } from '../middleware/adminAuth';
+import { workerRegistry } from '../index';
 
 const router: Router = Router();
 const db = new DatabaseService();
@@ -18,19 +19,23 @@ router.get('/jobs', async (req: Request, res: Response) => {
     if (error) throw error;
     res.json({ jobs: data });
   } catch (err: any) {
-    res.status(500).json({ error: err.message });
+    const msg = process.env.NODE_ENV === 'production' ? 'Internal server error' : (err?.message || 'Internal server error');
+    res.status(500).json({ error: msg });
   }
 });
 
 router.get('/workers', async (req: Request, res: Response) => {
-  // Use the internal health endpoints or manager to get worker stats
-  // For now, we return mock health as we haven't exposed IPC to workers
-  res.json({
-    workers: [
-      { name: 'VideoWorker', status: 'Running', uptime: process.uptime() },
-      { name: 'RenderWorker', status: 'Running', uptime: process.uptime() },
-    ]
-  });
+  const now = Date.now();
+  const workers = workerRegistry.map((w) => ({
+    name: w.label,
+    pid: w.pid,
+    status: w.running ? 'Running' : w.stopped ? 'Stopped' : 'Down',
+    running: w.running,
+    stopped: w.stopped,
+    restarts: w.restartCount,
+    uptime: w.startedAt && w.running ? Math.floor((now - w.startedAt) / 1000) : 0,
+  }));
+  res.json({ workers });
 });
 
 export default router;

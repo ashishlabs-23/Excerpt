@@ -26,6 +26,7 @@ interface ClipData {
   words: Array<{ word: string; start: number; end: number }>;
   viralityScore?: number;
   intent?: string;
+  language?: string;
 }
 
 interface HistorySnapshot {
@@ -97,33 +98,33 @@ function ClipEditorContent() {
   // Undo / Redo history state
   const [history, setHistory] = useState<HistorySnapshot[]>([]);
   const [historyIndex, setHistoryIndex] = useState<number>(-1);
+  const historyIndexRef = useRef<number>(-1);
   const pristineSnapshotRef = useRef<HistorySnapshot | null>(null);
-  const isHistoryActionRef = useRef(false);
+  const rerenderBaselineRef = useRef<string | null>(null);
 
-  // Push snapshot to history stack
+  // Push snapshot to history stack (tracks index via ref so rapid edits never drift)
   const pushSnapshot = useCallback((
     words: Array<{ word: string; start: number; end: number }>,
     excluded: Set<number>,
     tIn: number,
     tOut: number
   ) => {
-    if (isHistoryActionRef.current) {
-      isHistoryActionRef.current = false;
-      return;
-    }
     const newSnapshot: HistorySnapshot = {
       words,
       excludedWordIndices: Array.from(excluded),
       trimIn: tIn,
       trimOut: tOut,
     };
+    const baseIndex = historyIndexRef.current;
     setHistory(prev => {
-      const sliced = prev.slice(0, historyIndex + 1);
-      const next = [...sliced, newSnapshot];
-      return next.slice(-30); // limit to 30 snapshots
+      const sliced = prev.slice(0, baseIndex + 1);
+      const next = [...sliced, newSnapshot].slice(-30);
+      const nextIndex = next.length - 1;
+      historyIndexRef.current = nextIndex;
+      setHistoryIndex(nextIndex);
+      return next;
     });
-    setHistoryIndex(prev => Math.min(29, prev + 1));
-  }, [historyIndex]);
+  }, []);
 
   // Load clip data from URL params + API + localStorage restore
   useEffect(() => {
@@ -223,6 +224,10 @@ function ClipEditorContent() {
             if (typeof saved.captionYPercent === 'number') setCaptionYPercent(saved.captionYPercent);
             if (typeof saved.captionColor === 'string') setCaptionColor(saved.captionColor);
             if (typeof saved.cropOffset === 'number') setCropOffset(saved.cropOffset);
+            if (typeof saved.framingMode === 'string') setFramingMode(saved.framingMode as FramingMode);
+            if (saved.aspectRatio === '1080-1920' || saved.aspectRatio === '1920-1080') {
+              setAspectRatio(saved.aspectRatio);
+            }
           }
         } catch (storageErr) {
           console.warn('[Editor]: Could not restore localStorage draft', storageErr);
@@ -237,6 +242,7 @@ function ClipEditorContent() {
           words: initialWords,
           viralityScore: clip?.metadata?.virality_score,
           intent: clip?.metadata?.generation_intent || clip?.metadata?.intent,
+          language: typeof clip?.metadata?.language === 'string' ? clip.metadata.language : undefined,
         });
         setExcludedWordIndices(initialExcluded);
         setTrimIn(initialTrimIn);
@@ -250,6 +256,7 @@ function ClipEditorContent() {
           trimOut: initialTrimOut,
         };
         setHistory([initialSnap]);
+        historyIndexRef.current = 0;
         setHistoryIndex(0);
       } catch (err) {
         console.error('Failed to fetch clip metadata:', err);
@@ -282,6 +289,8 @@ function ClipEditorContent() {
           captionYPercent,
           captionColor,
           cropOffset,
+          framingMode,
+          aspectRatio,
           updatedAt: Date.now(),
         };
         localStorage.setItem(`excerpt_editor_${videoData.id}`, JSON.stringify(payload));
@@ -303,6 +312,8 @@ function ClipEditorContent() {
     captionYPercent,
     captionColor,
     cropOffset,
+    framingMode,
+    aspectRatio,
     isLoadingMeta,
   ]);
 
@@ -311,11 +322,11 @@ function ClipEditorContent() {
     if (historyIndex > 0) {
       const prevIndex = historyIndex - 1;
       const snap = history[prevIndex];
-      isHistoryActionRef.current = true;
       setVideoData(prev => prev ? { ...prev, words: snap.words } : null);
       setExcludedWordIndices(new Set(snap.excludedWordIndices));
       setTrimIn(snap.trimIn);
       setTrimOut(snap.trimOut);
+      historyIndexRef.current = prevIndex;
       setHistoryIndex(prevIndex);
     }
   }, [history, historyIndex]);
@@ -324,11 +335,11 @@ function ClipEditorContent() {
     if (historyIndex < history.length - 1) {
       const nextIndex = historyIndex + 1;
       const snap = history[nextIndex];
-      isHistoryActionRef.current = true;
       setVideoData(prev => prev ? { ...prev, words: snap.words } : null);
       setExcludedWordIndices(new Set(snap.excludedWordIndices));
       setTrimIn(snap.trimIn);
       setTrimOut(snap.trimOut);
+      historyIndexRef.current = nextIndex;
       setHistoryIndex(nextIndex);
     }
   }, [history, historyIndex]);
@@ -338,7 +349,6 @@ function ClipEditorContent() {
     if (!pristineSnapshotRef.current || !videoData?.id) return;
     if (!window.confirm('Reset all cuts, trims, and style changes back to the original clip?')) return;
     const snap = pristineSnapshotRef.current;
-    isHistoryActionRef.current = true;
     setVideoData(prev => prev ? { ...prev, words: snap.words } : null);
     setExcludedWordIndices(new Set(snap.excludedWordIndices));
     setTrimIn(snap.trimIn);
@@ -349,12 +359,15 @@ function ClipEditorContent() {
     setCaptionYPercent(78);
     setCaptionColor('');
     setCropOffset(0);
+    setFramingMode('smart_crop');
+    setAspectRatio('1080-1920');
 
     try {
       localStorage.removeItem(`excerpt_editor_${videoData.id}`);
     } catch (e) {}
 
     setHistory([snap]);
+    historyIndexRef.current = 0;
     setHistoryIndex(0);
   }, [videoData?.id]);
 
@@ -406,13 +419,15 @@ function ClipEditorContent() {
 
   const handleRemoveFillers = useCallback(() => {
     if (!videoData?.words || videoData.words.length === 0) return;
-    const { fillerIndices } = detectFillersAndPauses(videoData.words);
+    const { fillerIndices } = detectFillersAndPauses(videoData.words, {
+      language: videoData.language,
+    });
     if (fillerIndices.length === 0) return;
     const next = new Set(excludedWordIndices);
     fillerIndices.forEach((idx) => next.add(idx));
     setExcludedWordIndices(next);
     pushSnapshot(videoData.words, next, trimIn, trimOut);
-  }, [videoData?.words, excludedWordIndices, trimIn, trimOut, pushSnapshot]);
+  }, [videoData?.words, videoData?.language, excludedWordIndices, trimIn, trimOut, pushSnapshot]);
   const handleSetExcludedWords = useCallback((next: Set<number>) => {
     setExcludedWordIndices(next);
     if (videoData?.words) {
@@ -491,7 +506,14 @@ function ClipEditorContent() {
     if (!videoData?.id) return;
     setIsRerendering(true);
     try {
+      const existingClip = availableClips.find((c: any) => c.id === videoData.id);
+      const prevReceipt = existingClip?.metadata?.delivery_receipt;
+      rerenderBaselineRef.current = prevReceipt ? JSON.stringify(prevReceipt) : null;
+
       const isLandscapeExport = opts.aspectRatio === '1920-1080';
+      const activeWords = excludedWordIndices.size > 0
+        ? videoData.words.filter((_, idx) => !excludedWordIndices.has(idx))
+        : videoData.words;
       const res = await rerenderClip(videoData.id, {
         trimInSec: trimIn,
         trimOutSec: trimOut,
@@ -500,7 +522,7 @@ function ClipEditorContent() {
         captionPreset: captionStyle,
         captionPosition,
         captionYPercent,
-        words: videoData.words,
+        words: activeWords,
       });
       if (res?.renderJobId) {
         setRerenderJobId(res.renderJobId);
@@ -511,7 +533,7 @@ function ClipEditorContent() {
     } finally {
       setIsRerendering(false);
     }
-  }, [videoData?.id, videoData?.words, trimIn, trimOut, framingMode, captionStyle, captionPosition, captionYPercent]);
+  }, [availableClips, excludedWordIndices, videoData?.id, videoData?.words, trimIn, trimOut, framingMode, captionStyle, captionPosition, captionYPercent]);
 
   useEffect(() => {
     if (!rerenderJobId || !videoData?.id) return;
@@ -522,12 +544,17 @@ function ClipEditorContent() {
         if (!res.ok || cancelled) return;
         const list = await res.json();
         const updated = Array.isArray(list) ? list.find((c: any) => c.id === videoData.id) : null;
-        if (updated?.metadata?.delivery_receipt && !cancelled) {
+        const nextReceipt = updated?.metadata?.delivery_receipt;
+        const nextSerialized = nextReceipt ? JSON.stringify(nextReceipt) : null;
+        if (nextSerialized && nextSerialized !== rerenderBaselineRef.current && !cancelled) {
+          rerenderBaselineRef.current = nextSerialized;
           setRerenderJobId(null);
           setExportSuccess(true);
           window.setTimeout(() => setExportSuccess(false), 4000);
         }
-      } catch {}
+      } catch (pollErr) {
+        console.warn('[Editor]: Rerender status poll failed:', pollErr);
+      }
     }, 4000);
     return () => { cancelled = true; window.clearInterval(timer); };
   }, [rerenderJobId, videoData?.id]);
@@ -935,7 +962,7 @@ function ClipEditorContent() {
               thumbnailTitle={thumbnailTitle}
               onChangeThumbnailTitle={setThumbnailTitle}
               readinessScore={readinessScore}
-              socialPreviewMode={socialPreviewMode === 'none' ? 'tiktok' : socialPreviewMode}
+              socialPreviewMode={socialPreviewMode}
               onChangeSocialPreviewMode={(mode) => setSocialPreviewMode(prev => prev === mode ? 'none' : mode)}
               aspectRatio={aspectRatio}
               onChangeAspectRatio={setAspectRatio}
@@ -1040,7 +1067,7 @@ function ClipEditorContent() {
                   thumbnailTitle={thumbnailTitle}
                   onChangeThumbnailTitle={setThumbnailTitle}
                   readinessScore={readinessScore}
-                  socialPreviewMode={socialPreviewMode === 'none' ? 'tiktok' : socialPreviewMode}
+                  socialPreviewMode={socialPreviewMode}
                   onChangeSocialPreviewMode={(mode) => setSocialPreviewMode(prev => prev === mode ? 'none' : mode)}
                   aspectRatio={aspectRatio}
                   onChangeAspectRatio={setAspectRatio}

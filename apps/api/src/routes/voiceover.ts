@@ -15,6 +15,16 @@ import { buildVoiceoverPlan, validateVoiceoverPlan } from '../services/voiceover
 const router: Router = Router();
 const db = new DatabaseService();
 
+function safeErrorMessage(error: unknown, fallback = 'Internal server error'): string {
+  if (process.env.NODE_ENV === 'production') {
+    return fallback;
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return fallback;
+}
+
 // GET /api/voiceover/project/:id
 router.get('/project/:id', requireUserJWT, async (req: Request, res: Response) => {
   try {
@@ -71,7 +81,7 @@ router.post('/project', requireUserJWT, async (req: Request, res: Response) => {
     res.status(201).json(project);
   } catch (error: any) {
     console.error('[Voiceover API]: Error creating project:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeErrorMessage(error) });
   }
 });
 
@@ -105,7 +115,7 @@ router.put('/project/:id/segments', requireUserJWT, async (req: Request, res: Re
     res.json(saved);
   } catch (error: any) {
     console.error('[Voiceover API]: Error saving segments:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeErrorMessage(error) });
   }
 });
 
@@ -178,7 +188,7 @@ router.post('/project/:id/render', requireUserJWT, async (req: Request, res: Res
     });
   } catch (error: any) {
     console.error('[Voiceover API]: Error queueing render:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeErrorMessage(error) });
   }
 });
 
@@ -195,7 +205,7 @@ router.get('/voices', requireUserJWT, async (req: Request, res: Response) => {
     res.json(voices);
   } catch (error: any) {
     console.error('[Voiceover API]: Error fetching voices:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeErrorMessage(error) });
   }
 });
 
@@ -273,7 +283,10 @@ router.post('/voice/clone', requireUserJWT, uploadAudio.single('file'), async (r
     if (!response.ok) {
       const errText = await response.text();
       console.error(`[Voiceover API]: ElevenLabs add voice failed:`, errText);
-      return res.status(response.status).json({ error: `ElevenLabs failed: ${errText}` });
+      const clientError = process.env.NODE_ENV === 'production'
+        ? 'ElevenLabs voice clone request failed.'
+        : `ElevenLabs failed: ${errText.slice(0, 200)}`;
+      return res.status(response.status).json({ error: clientError });
     }
 
     const result = await response.json() as { voice_id: string };
@@ -288,7 +301,7 @@ router.post('/voice/clone', requireUserJWT, uploadAudio.single('file'), async (r
   } catch (error: any) {
     console.error('[Voiceover API]: Voice clone error:', error);
     try { fs.unlinkSync(filePath); } catch {}
-    return res.status(500).json({ error: error.message || 'Internal server error during voice cloning.' });
+    return res.status(500).json({ error: safeErrorMessage(error, 'Internal server error during voice cloning.') });
   }
 });
 
@@ -378,7 +391,7 @@ router.post('/clip/:clipId', requireUserJWT, async (req: Request, res: Response)
     res.status(201).json(voiceoverClip);
   } catch (error: any) {
     console.error('[Voiceover API]: Error creating voiceover clip:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeErrorMessage(error) });
   }
 });
 
@@ -406,7 +419,7 @@ router.get('/detail/:id', requireUserJWT, async (req: Request, res: Response) =>
     res.json(data);
   } catch (error: any) {
     console.error('[Voiceover API]: Error fetching voiceover detail:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeErrorMessage(error) });
   }
 });
 
@@ -452,7 +465,7 @@ router.post('/voice/preview', requireUserJWT, async (req: Request, res: Response
     res.send(audioBuffer);
   } catch (error: any) {
     console.error('[Voiceover API]: Error generating voice preview:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeErrorMessage(error) });
   }
 });
 
@@ -488,7 +501,7 @@ router.post('/generate-script', requireUserJWT, async (req: Request, res: Respon
     res.json({ script });
   } catch (error: any) {
     console.error('[Voiceover API]: Error generating script:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeErrorMessage(error) });
   }
 });
 
@@ -498,6 +511,14 @@ router.get('/clip/:clipId', requireUserJWT, async (req: Request, res: Response) 
     const clipId = req.params.clipId as string;
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const clip = await clipRepository.getClip(clipId);
+    if (!clip) {
+      return res.status(404).json({ error: 'Clip not found' });
+    }
+    if (!denyUnlessOwner(getClipOwnerId(clip), userId, res, 'clip')) {
+      return;
+    }
 
     const voiceovers = await db.getVoiceoverClipsBySource(clipId);
     res.json(voiceovers || []);
@@ -525,6 +546,21 @@ router.get('/all', requireUserJWT, async (req: Request, res: Response) => {
 router.post('/:id/like', requireUserJWT, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { data: vc, error: fetchErr } = await db.getSupabase()
+      .from('voiceover_clips')
+      .select('user_id')
+      .eq('id', id)
+      .single();
+    if (fetchErr || !vc) {
+      return res.status(404).json({ error: 'Voiceover clip not found' });
+    }
+    if (!denyUnlessOwner(vc.user_id, userId, res, 'voiceover clip')) {
+      return;
+    }
+
     const { data, error } = await db.getSupabase()
       .from('voiceover_feedback')
       .upsert({ voiceover_id: id, liked: true, disliked: false }, { onConflict: 'voiceover_id' })
@@ -533,7 +569,7 @@ router.post('/:id/like', requireUserJWT, async (req: Request, res: Response) => 
     res.json({ success: true, data });
   } catch (error: any) {
     console.error('[Voiceover API]: Error liking voiceover:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeErrorMessage(error) });
   }
 });
 
@@ -541,6 +577,21 @@ router.post('/:id/like', requireUserJWT, async (req: Request, res: Response) => 
 router.post('/:id/dislike', requireUserJWT, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { data: vc, error: fetchErr } = await db.getSupabase()
+      .from('voiceover_clips')
+      .select('user_id')
+      .eq('id', id)
+      .single();
+    if (fetchErr || !vc) {
+      return res.status(404).json({ error: 'Voiceover clip not found' });
+    }
+    if (!denyUnlessOwner(vc.user_id, userId, res, 'voiceover clip')) {
+      return;
+    }
+
     const { data, error } = await db.getSupabase()
       .from('voiceover_feedback')
       .upsert({ voiceover_id: id, liked: false, disliked: true }, { onConflict: 'voiceover_id' })
@@ -549,7 +600,7 @@ router.post('/:id/dislike', requireUserJWT, async (req: Request, res: Response) 
     res.json({ success: true, data });
   } catch (error: any) {
     console.error('[Voiceover API]: Error disliking voiceover:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeErrorMessage(error) });
   }
 });
 
@@ -557,6 +608,21 @@ router.post('/:id/dislike', requireUserJWT, async (req: Request, res: Response) 
 router.post('/:id/play', requireUserJWT, async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const { data: vc, error: fetchErr } = await db.getSupabase()
+      .from('voiceover_clips')
+      .select('user_id')
+      .eq('id', id)
+      .single();
+    if (fetchErr || !vc) {
+      return res.status(404).json({ error: 'Voiceover clip not found' });
+    }
+    if (!denyUnlessOwner(vc.user_id, userId, res, 'voiceover clip')) {
+      return;
+    }
+
     const { data: existing } = await db.getSupabase()
       .from('voiceover_feedback')
       .select('play_count')
@@ -572,7 +638,7 @@ router.post('/:id/play', requireUserJWT, async (req: Request, res: Response) => 
     res.json({ success: true, play_count: newPlayCount });
   } catch (error: any) {
     console.error('[Voiceover API]: Error incrementing play count:', error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: safeErrorMessage(error) });
   }
 });
 

@@ -6,6 +6,7 @@ export interface CaptionLanguagePolicy {
   rtl: boolean;
   fontFallback: string;
   fillerWords: string[];
+  isFallback?: boolean;
 }
 
 export const LANGUAGE_POLICIES: Record<string, CaptionLanguagePolicy> = {
@@ -76,5 +77,8 @@ export const LANGUAGE_POLICIES: Record<string, CaptionLanguagePolicy> = {
 
 export function getLanguagePolicy(lang?: string | null): CaptionLanguagePolicy {
   const normalized = (lang || 'en').trim().toLowerCase().split(/[-_]/)[0];
-  return LANGUAGE_POLICIES[normalized] || LANGUAGE_POLICIES.en;
+  if (LANGUAGE_POLICIES[normalized]) {
+    return LANGUAGE_POLICIES[normalized];
+  }
+  return { ...LANGUAGE_POLICIES.en, isFallback: true };
 }

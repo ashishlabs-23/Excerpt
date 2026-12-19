@@ -42,6 +42,9 @@ export interface AutoFlipConfig {
   smoothingWindowMs: number; // e.g. 1000ms
   opticalScale?: number; // clamp to [1.15, 1.25], default 1.20 for dynamic vertical headroom
   maxOcclusionMs?: number; // carry over last tracked face during brief occlusion (default 400ms)
+  smoothingMode?: 'CUBIC_SPLINE' | 'ONE_EURO'; // default 'CUBIC_SPLINE' for offline pans; 'ONE_EURO' for adaptive low-latency tracking
+  oneEuroMinCutoffHz?: number; // One Euro minimum cutoff frequency (default 1.0 Hz)
+  oneEuroBeta?: number; // One Euro speed coefficient (default 0.007)
 }
 
 export interface AutoFlipKeyframe {
@@ -183,25 +186,97 @@ export class AutoFlipKinematicEngine {
     return shots;
   }
 
+  private static bboxCenter(bbox: BoundingBox): { x: number; y: number } {
+    return { x: bbox.x + bbox.width / 2, y: bbox.y + bbox.height / 2 };
+  }
+
+  private static computeIoU(a: BoundingBox, b: BoundingBox): number {
+    const x1 = Math.max(a.x, b.x);
+    const y1 = Math.max(a.y, b.y);
+    const x2 = Math.min(a.x + a.width, b.x + b.width);
+    const y2 = Math.min(a.y + a.height, b.y + b.height);
+    const interW = Math.max(0, x2 - x1);
+    const interH = Math.max(0, y2 - y1);
+    const interArea = interW * interH;
+    if (interArea <= 0) return 0;
+    const unionArea = a.width * a.height + b.width * b.height - interArea;
+    return unionArea > 0 ? interArea / unionArea : 0;
+  }
+
   private static detectSuddenLayoutJump(
     prev: AutoFlipPerceptionFrame,
     curr: AutoFlipPerceptionFrame,
     sourceWidth: number,
     sourceHeight: number
   ): boolean {
-    if (prev.faces.length > 0 && curr.faces.length > 0) {
-      const pFace = prev.faces[0].bbox;
-      const cFace = curr.faces[0].bbox;
-      const dx = Math.abs((cFace.x + cFace.width / 2) - (pFace.x + pFace.width / 2));
-      const dy = Math.abs((cFace.y + cFace.height / 2) - (pFace.y + pFace.height / 2));
-      
-      // If primary subject teleports across more than 40% of the screen in < 250ms, treat as cut
-      const dt = curr.timestampMs - prev.timestampMs;
-      if (dt <= 250 && (dx > sourceWidth * 0.40 || dy > sourceHeight * 0.40)) {
-        return true;
+    if (prev.faces.length === 0 || curr.faces.length === 0) {
+      return false;
+    }
+
+    const dt = curr.timestampMs - prev.timestampMs;
+    if (dt > 250) {
+      return false;
+    }
+
+    // 1. Match faces by tracked ID first so detector array reordering never causes false cuts.
+    const currById = new Map<string, DetectedFace>();
+    for (const f of curr.faces) {
+      if (f.id) currById.set(f.id, f);
+    }
+
+    const idMatchedPairs: Array<[DetectedFace, DetectedFace]> = [];
+    for (const pFace of prev.faces) {
+      if (pFace.id && currById.has(pFace.id)) {
+        idMatchedPairs.push([pFace, currById.get(pFace.id)!]);
       }
     }
-    return false;
+
+    if (idMatchedPairs.length > 0) {
+      const didJump = (p: DetectedFace, c: DetectedFace): boolean => {
+        const pc = this.bboxCenter(p.bbox);
+        const cc = this.bboxCenter(c.bbox);
+        return Math.abs(cc.x - pc.x) > sourceWidth * 0.40 || Math.abs(cc.y - pc.y) > sourceHeight * 0.40;
+      };
+
+      const jumpedCount = idMatchedPairs.filter(([p, c]) => didJump(p, c)).length;
+      if (jumpedCount * 2 > idMatchedPairs.length) {
+        return true;
+      }
+
+      // If the primary (speaking, else largest) matched subject itself jumped > 40%, treat as a cut
+      // even if a stationary background face ID remained in frame.
+      const primaryPair = idMatchedPairs.reduce((best, curr) => {
+        const bestScore = (best[0].isSpeaking ? 1 : 0) * 1e9 + best[0].bbox.width * best[0].bbox.height;
+        const currScore = (curr[0].isSpeaking ? 1 : 0) * 1e9 + curr[0].bbox.width * curr[0].bbox.height;
+        return currScore > bestScore ? curr : best;
+      });
+      return didJump(primaryPair[0], primaryPair[1]);
+    }
+
+    // 2. Fallback when IDs are absent or completely disjoint: match by best IoU, then nearest centroid.
+    let bestIoU = 0;
+    let minDx = Infinity;
+    let minDy = Infinity;
+    for (const p of prev.faces) {
+      const pc = this.bboxCenter(p.bbox);
+      for (const c of curr.faces) {
+        const iou = this.computeIoU(p.bbox, c.bbox);
+        if (iou > bestIoU) bestIoU = iou;
+        const cc = this.bboxCenter(c.bbox);
+        const dx = Math.abs(cc.x - pc.x);
+        const dy = Math.abs(cc.y - pc.y);
+        if (Math.hypot(dx, dy) < Math.hypot(minDx, minDy)) {
+          minDx = dx;
+          minDy = dy;
+        }
+      }
+    }
+
+    if (bestIoU >= 0.25) {
+      return false;
+    }
+
+    return minDx > sourceWidth * 0.40 || minDy > sourceHeight * 0.40;
   }
 
   /**
@@ -293,12 +368,14 @@ export class AutoFlipKinematicEngine {
       }
     }
 
-    // Step 2c: Piecewise Cubic Spline Trajectory Interpolation
-    const smoothedTrajectory = this.interpolateCubicSpline(
-      rawTargets.map(t => t.timestampMs),
-      anchorPoints,
-      config
-    );
+    // Step 2c: Trajectory smoothing (Cubic Spline offline default or adaptive One Euro filter)
+    const smoothedTrajectory = config.smoothingMode === 'ONE_EURO'
+      ? this.applyOneEuroFilter(rawTargets, config)
+      : this.interpolateCubicSpline(
+          rawTargets.map(t => t.timestampMs),
+          anchorPoints,
+          config
+        );
 
     // Step 2d: Construct bounded keyframes with crop box coordinates
     const keyframes: AutoFlipKeyframe[] = [];
@@ -493,6 +570,84 @@ export class AutoFlipKinematicEngine {
       const mode = Math.hypot(vx, vy) < 5.0 ? 'HOLD' : 'TRACK';
 
       results.push({ x, y, vx, vy, ax, ay, mode });
+    }
+
+    return results;
+  }
+
+  /**
+   * Adaptive One Euro low-pass filter (Casiez et al., CHI 2012).
+   * Tuned via just two parameters: minCutoffHz (f_min, reduces jitter at rest)
+   * and beta (reduces lag during fast subject motion).
+   */
+  private static applyOneEuroFilter(
+    rawTargets: Array<{ timestampMs: number; centerX: number; centerY: number }>,
+    config: AutoFlipConfig
+  ): Array<{ x: number; y: number; vx: number; vy: number; ax: number; ay: number; mode: string }> {
+    if (rawTargets.length === 0) return [];
+
+    const minCutoff = Math.max(0.05, config.oneEuroMinCutoffHz ?? 1.0);
+    const beta = Math.max(0, config.oneEuroBeta ?? 0.007);
+    const dCutoff = 1.0;
+
+    const alpha = (cutoff: number, dtSec: number): number => {
+      const tau = 1.0 / (2 * Math.PI * cutoff);
+      return 1.0 / (1.0 + tau / Math.max(1e-4, dtSec));
+    };
+
+    const results: Array<{ x: number; y: number; vx: number; vy: number; ax: number; ay: number; mode: string }> = [];
+    let xHat = rawTargets[0].centerX;
+    let yHat = rawTargets[0].centerY;
+    let dxHat = 0;
+    let dyHat = 0;
+    let prevVx = 0;
+    let prevVy = 0;
+
+    results.push({ x: xHat, y: yHat, vx: 0, vy: 0, ax: 0, ay: 0, mode: 'CUT' });
+
+    for (let i = 1; i < rawTargets.length; i++) {
+      const dtSec = Math.max(0.001, (rawTargets[i].timestampMs - rawTargets[i - 1].timestampMs) / 1000);
+      const rawDx = (rawTargets[i].centerX - xHat) / dtSec;
+      const rawDy = (rawTargets[i].centerY - yHat) / dtSec;
+
+      const aD = alpha(dCutoff, dtSec);
+      dxHat = aD * rawDx + (1 - aD) * dxHat;
+      dyHat = aD * rawDy + (1 - aD) * dyHat;
+
+      const cutoffX = minCutoff + beta * Math.abs(dxHat);
+      const cutoffY = minCutoff + beta * Math.abs(dyHat);
+
+      const aX = alpha(cutoffX, dtSec);
+      const aY = alpha(cutoffY, dtSec);
+
+      const prevX = xHat;
+      const prevY = yHat;
+      xHat = aX * rawTargets[i].centerX + (1 - aX) * xHat;
+      yHat = aY * rawTargets[i].centerY + (1 - aY) * yHat;
+
+      let vx = (xHat - prevX) / dtSec;
+      let vy = (yHat - prevY) / dtSec;
+      const speed = Math.hypot(vx, vy);
+      if (speed > config.maxVelocityPxPerSec && speed > 0) {
+        const scale = config.maxVelocityPxPerSec / speed;
+        vx *= scale;
+        vy *= scale;
+      }
+
+      let ax = (vx - prevVx) / dtSec;
+      let ay = (vy - prevVy) / dtSec;
+      const acc = Math.hypot(ax, ay);
+      if (acc > config.maxAccelerationPxPerSec2 && acc > 0) {
+        const scale = config.maxAccelerationPxPerSec2 / acc;
+        ax *= scale;
+        ay *= scale;
+      }
+
+      prevVx = vx;
+      prevVy = vy;
+
+      const mode = Math.hypot(vx, vy) < 5.0 ? 'HOLD' : 'TRACK';
+      results.push({ x: xHat, y: yHat, vx, vy, ax, ay, mode });
     }
 
     return results;

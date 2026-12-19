@@ -11,18 +11,18 @@ import {
   MediaArtifact,
   PerceptionFrame,
 } from '@excerpt/clipping-core';
-import { KineticCaptionGenerator } from '../src/services/kineticCaptionGenerator';
-import { VideoProcessor, getBinaryPath } from '../src/services/videoProcessor';
-import { GenerativeVisualEngine } from '../src/services/intelligence/GenerativeVisualEngine';
-import { MicroJumpCutter } from '../src/services/intelligence/MicroJumpCutter';
-import { SceneCutSnapper } from '../src/services/intelligence/SceneCutSnapper';
-import { MultiScaleStoryEngine } from '../src/services/intelligence/MultiScaleStoryEngine';
-import { ContextCoherenceGuard } from '../src/services/intelligence/ContextCoherenceGuard';
+import { KineticCaptionGenerator } from '../apps/api/src/services/kineticCaptionGenerator';
+import { VideoProcessor, getBinaryPath } from '../apps/api/src/services/videoProcessor';
+import { GenerativeVisualEngine } from '../apps/api/src/services/intelligence/GenerativeVisualEngine';
+import { MicroJumpCutter } from '../apps/api/src/services/intelligence/MicroJumpCutter';
+import { SceneCutSnapper } from '../apps/api/src/services/intelligence/SceneCutSnapper';
+import { MultiScaleStoryEngine } from '../apps/api/src/services/intelligence/MultiScaleStoryEngine';
+import { ContextCoherenceGuard } from '../apps/api/src/services/intelligence/ContextCoherenceGuard';
 
 // Load local environment variables
-dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
+dotenv.config({ path: path.resolve(__dirname, '../.env') });
 
-const outputDir = path.resolve(__dirname, '../../../temp/local_clips');
+const outputDir = path.resolve(__dirname, '../temp/local_clips');
 if (!fs.existsSync(outputDir)) {
   fs.mkdirSync(outputDir, { recursive: true });
 }

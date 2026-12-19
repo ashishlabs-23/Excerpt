@@ -47,6 +47,8 @@ export interface PingPongDirectorOptions {
   pingPongMaxTurnLatencyMs: number; // e.g. 1800ms: gap between speaker turns
   crossTalkOverlapMs: number; // e.g. 300ms: concurrent speech forces split
   minLayoutHoldMs: number; // e.g. 1500ms: prevent rapid jitter cuts
+  minTurnConfidence?: number; // e.g. 0.4: filter low-confidence diarization turns
+  minBackchannelDurationMs?: number; // e.g. 400ms: ignore isolated short backchannels before triggering split-screen
   targetWidth: number;
   targetHeight: number;
 }
@@ -65,6 +67,8 @@ export class ConversationalPingPongDirector {
     pingPongMaxTurnLatencyMs: 1800,
     crossTalkOverlapMs: 300,
     minLayoutHoldMs: 1500,
+    minTurnConfidence: 0.4,
+    minBackchannelDurationMs: 400,
     targetWidth: 1080,
     targetHeight: 1920,
   };
@@ -109,8 +113,49 @@ export class ConversationalPingPongDirector {
       };
     }
 
-    // Step 1: Sort turns chronologically
-    const sortedTurns = [...turns].sort((a, b) => a.startMs - b.startMs);
+    // Step 1: Sort turns chronologically, drop low-confidence turns, and suppress isolated short backchannels
+    const minConfidence = options.minTurnConfidence ?? 0.4;
+    const minBackchannelMs = options.minBackchannelDurationMs ?? 400;
+    const rawSortedTurns = [...turns]
+      .filter(t => t.confidence === undefined || t.confidence >= minConfidence)
+      .sort((a, b) => a.startMs - b.startMs);
+
+    const sortedTurns = rawSortedTurns.filter((turn, idx) => {
+      const dur = Math.max(0, turn.endMs - turn.startMs);
+      if (dur >= minBackchannelMs) return true;
+      // Preserve a brief turn only if the immediately following turn is the same speaker within pingPongMaxTurnLatencyMs
+      const nextTurn = rawSortedTurns[idx + 1];
+      return Boolean(
+        nextTurn &&
+        nextTurn.speakerId === turn.speakerId &&
+        nextTurn.startMs - turn.endMs <= options.pingPongMaxTurnLatencyMs
+      );
+    });
+
+    if (sortedTurns.length === 0) {
+      const fallbackCrop: BoundingBox = {
+        x: Math.round((sourceWidth - sourceHeight * (options.targetWidth / options.targetHeight)) / 2),
+        y: 0,
+        width: Math.round(sourceHeight * (options.targetWidth / options.targetHeight)),
+        height: sourceHeight,
+      };
+      return {
+        cuts: [{
+          cutIndex: 0,
+          startMs: 0,
+          endMs: videoDurationMs,
+          durationMs: videoDurationMs,
+          layout: 'WIDE_ESTABLISHING',
+          primaryCropBox: fallbackCrop,
+          rationale: 'No turns remained after confidence/backchannel filtering: Fallback wide establishing shot',
+          turnCountInCut: 0,
+        }],
+        monologueRatio: 0,
+        splitScreenRatio: 0,
+        speakerParticipation: {},
+        crossTalkMomentsCount: 0,
+      };
+    }
 
     // Step 2: Calculate participation metrics & detect cross-talk moments
     let crossTalkCount = 0;

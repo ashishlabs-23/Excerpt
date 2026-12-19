@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg curl python3 python3-pip python3-venv \
     libgl1 libglib2.0-0 libsm6 libxext6 libxrender1 \
     && rm -rf /var/lib/apt/lists/* \
-    && pip3 install --break-system-packages opencv-python-headless mediapipe numpy \
+    && pip3 install --break-system-packages opencv-python-headless mediapipe==0.10.14 numpy \
     && curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
     && chmod a+rx /usr/local/bin/yt-dlp \
     && mkdir -p /opt/opencv-data \
@@ -51,10 +51,10 @@ WORKDIR /app
 COPY --from=api-builder /app/apps/api/dist ./
 COPY --from=api-builder /app/node_modules ./node_modules
 COPY --from=api-builder /app/apps/api/package.json ./package.json
-COPY apps/api/scripts ./scripts
+COPY apps/api/src/services/nexus/engines/*.py ./src/services/nexus/engines/
 
 EXPOSE 8007
-CMD ["node", "index.js"]
+CMD ["node", "src/index.js"]
 
 # Worker Production Image
 FROM base AS worker-prod
@@ -63,9 +63,9 @@ WORKDIR /app
 COPY --from=api-builder /app/apps/api/dist ./
 COPY --from=api-builder /app/node_modules ./node_modules
 COPY --from=api-builder /app/apps/api/package.json ./package.json
-COPY apps/api/scripts ./scripts
+COPY apps/api/src/services/nexus/engines/*.py ./src/services/nexus/engines/
 
-CMD ["node", "workers/videoWorker.js"]
+CMD ["node", "src/workers/videoWorker.js"]
 
 # Web Production Image
 FROM base AS web-prod

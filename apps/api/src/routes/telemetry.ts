@@ -11,6 +11,7 @@
 import { Router, Request, Response } from 'express';
 import { circuitBreakerRegistry } from '../infrastructure/CircuitBreaker';
 import { requireUserJWT } from '../middleware/auth';
+import { adminAuth } from '../middleware/adminAuth';
 
 const router: Router = Router();
 
@@ -90,7 +91,7 @@ router.post('/', requireUserJWT, (req: Request, res: Response) => {
  * GET /api/telemetry/circuit-breakers
  * Returns current state of all registered circuit breakers (admin use).
  */
-router.get('/circuit-breakers', requireUserJWT, (_req: Request, res: Response) => {
+router.get('/circuit-breakers', adminAuth, (_req: Request, res: Response) => {
   const metrics = circuitBreakerRegistry.getAllMetrics();
   return res.json({
     timestamp: new Date().toISOString(),
@@ -102,7 +103,7 @@ router.get('/circuit-breakers', requireUserJWT, (_req: Request, res: Response) =
  * POST /api/telemetry/circuit-breakers/:name/reset
  * Force-resets a named circuit breaker (admin / on-call use only).
  */
-router.post('/circuit-breakers/:name/reset', requireUserJWT, (req: Request, res: Response) => {
+router.post('/circuit-breakers/:name/reset', adminAuth, (req: Request, res: Response) => {
   const name = String(req.params.name);
   try {
     circuitBreakerRegistry.reset(name);

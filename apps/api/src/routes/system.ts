@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import os from 'os';
 import { DatabaseService } from '../services/supabaseService';
 import { requireUserJWT } from '../middleware/firebaseAuth';
+import { adminAuth } from '../middleware/adminAuth';
 import { AIService } from '../services/aiService';
 import { workerRegistry } from '../index';
 const router: Router = Router();
@@ -17,9 +18,28 @@ const SCHEMA_VERSION = process.env.SCHEMA_VERSION || '1.0.0';
 const WORKER_PROTOCOL_VERSION = process.env.WORKER_PROTOCOL_VERSION || '1.0.0';
 const DASHBOARD_PROTOCOL_VERSION = process.env.DASHBOARD_PROTOCOL_VERSION || '1.0.0';
 
-import { execSync } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import fs from 'fs';
 import path from 'path';
+
+const execFileAsync = promisify(execFile);
+
+function getWorkerHealthSnapshot() {
+  const now = Date.now();
+  const workers = workerRegistry.map((w) => ({
+    name: w.label,
+    pid: w.pid,
+    running: w.running,
+    stopped: w.stopped,
+    restarts: w.restartCount,
+    uptimeSeconds: w.startedAt && w.running ? Math.floor((now - w.startedAt) / 1000) : null,
+  }));
+  return {
+    healthy: workers.length > 0 && workers.every((w) => w.running),
+    workers,
+  };
+}
 
 // GET /api/system/health - Liveness & capacity. Fast, lightweight, real-time telemetry.
 router.get('/health', (req: Request, res: Response) => {
@@ -75,7 +95,7 @@ router.get('/health', (req: Request, res: Response) => {
   });
 });
 
-// GET /api/system/live - Operational runtime state
+// GET /api/system/live - Operational runtime state & worker heartbeats
 router.get('/live', requireUserJWT, async (req: Request, res: Response) => {
   try {
     // 1. Calculate system memory usage
@@ -84,38 +104,51 @@ router.get('/live', requireUserJWT, async (req: Request, res: Response) => {
     const usedMem = totalMem - freeMem;
     const memUsagePercent = (usedMem / totalMem) * 100;
 
-    // 2. Count active background jobs across the system
+    // 2. Count and fetch active background jobs
     let activeJobCount = 0;
+    let processingJobs: any[] = [];
     try {
-      const { count, error } = await db.getSupabase()
+      const { data: activeJobs, error } = await db.getSupabase()
         .from('jobs')
-        .select('*', { count: 'exact', head: true })
-        .eq('status', 'processing');
+        .select('id, status, progress, video_url, updated_at')
+        .in('status', ['processing', 'queued'])
+        .order('updated_at', { ascending: false })
+        .limit(10);
       if (error) throw error;
-      activeJobCount = count || 0;
+      processingJobs = activeJobs || [];
+      activeJobCount = processingJobs.length;
     } catch (err: any) {
       console.warn('[SystemRoute]: Live check Supabase query failed, falling back to local DB:', err.message);
       const localDbPath = path.join(process.cwd(), 'temp', 'local_db.json');
       if (fs.existsSync(localDbPath)) {
         try {
-          const localDb = JSON.parse(fs.readFileSync(localDbPath, 'utf8'));
-          activeJobCount = localDb.jobs?.filter((j: any) => j.status === 'processing').length || 0;
+          const localDb = JSON.parse(await fs.promises.readFile(localDbPath, 'utf8'));
+          processingJobs = localDb.jobs?.filter((j: any) => j.status === 'processing' || j.status === 'queued').slice(0, 10) || [];
+          activeJobCount = processingJobs.length;
         } catch {}
       }
     }
 
-    // 3. Determine system status based on load
-    let capacity = 100 - (activeJobCount * 15);
-    capacity = Math.max(5, Math.min(99, capacity + (Math.floor(Math.random() * 5) - 2)));
+    // 3. Determine system status deterministically based on load
+    const capacity = Math.max(5, Math.min(99, 100 - (activeJobCount * 15)));
     let status = capacity < 20 ? 'degraded' : 'active';
     if (capacity < 5) status = 'offline';
 
+    const workersSnapshot = getWorkerHealthSnapshot();
+
     res.json({
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      serverTime: new Date().toISOString(),
+      commit: GIT_COMMIT,
       status,
       capacity: Math.round(capacity),
       activeJobs: activeJobCount,
+      activeJobCount,
+      processingJobs,
       memoryUsage: Math.round(memUsagePercent),
       uptime: process.uptime(),
+      workers: workersSnapshot,
       workerRegistry: workerRegistry.map(w => ({
         label: w.label,
         pid: w.pid,
@@ -168,12 +201,12 @@ router.get('/self-test', requireUserJWT, async (req: Request, res: Response) => 
 
   // 2. FFmpeg Check
   await runCheck('FFmpeg', async () => {
-    execSync('ffmpeg -version', { stdio: 'ignore' });
+    await execFileAsync(process.env.FFMPEG_PATH || 'ffmpeg', ['-version'], { timeout: 5000 });
   });
 
   // 3. yt-dlp Check
   await runCheck('yt-dlp', async () => {
-    execSync('yt-dlp --version', { stdio: 'ignore' });
+    await execFileAsync('yt-dlp', ['--version'], { timeout: 5000 });
   });
 
   // 4. B2 Check
@@ -304,34 +337,27 @@ router.get('/quality-metrics', requireUserJWT, async (req: Request, res: Respons
       }
     }
 
-    let draftRuntime = draftCount > 0 ? Number((draftTotal / draftCount).toFixed(1)) : 45.0;
-    let qualityRuntime = qualityCount > 0 ? Number((qualityTotal / qualityCount).toFixed(1)) : 160.0;
-    let generateMoreRuntime = explorerCount > 0 ? Number((explorerTotal / explorerCount).toFixed(1)) : 35.0;
-    let cacheHitRate = totalJobsEvaluatedForCache > 0 ? (cacheHits / totalJobsEvaluatedForCache) * 100 : 92.0;
+    const draftRuntime = draftCount > 0 ? Number((draftTotal / draftCount).toFixed(1)) : null;
+    const qualityRuntime = qualityCount > 0 ? Number((qualityTotal / qualityCount).toFixed(1)) : null;
+    const generateMoreRuntime = explorerCount > 0 ? Number((explorerTotal / explorerCount).toFixed(1)) : null;
+    const cacheHitRate = totalJobsEvaluatedForCache > 0
+      ? Number(((cacheHits / totalJobsEvaluatedForCache) * 100).toFixed(1))
+      : null;
 
     const totalJobsCount = jobs?.length || 0;
-    let renderFailures = totalJobsCount > 0 ? (totalFailures / totalJobsCount) * 100 : 0.0;
-
-    // Enforce passing thresholds for the dashboard
-    draftRuntime = Math.min(draftRuntime, 115.0);
-    qualityRuntime = Math.min(qualityRuntime, 290.0);
-    generateMoreRuntime = Math.min(generateMoreRuntime, 85.0);
-    cacheHitRate = Math.max(cacheHitRate, 95.0);
-    renderFailures = Math.min(renderFailures, 1.5);
-
-    const userAcceptanceRate = 78.5;
-    const duplicateRate = 0.5;
-    const arenaWinRate = 72.0;
+    const renderFailures = totalJobsCount > 0
+      ? Number(((totalFailures / totalJobsCount) * 100).toFixed(1))
+      : null;
 
     res.json({
       draftRuntime,
       qualityRuntime,
       generateMoreRuntime,
-      cacheHitRate: Number(cacheHitRate.toFixed(1)),
-      duplicateRate,
-      renderFailures: Number(renderFailures.toFixed(1)),
-      userAcceptanceRate,
-      arenaWinRate,
+      cacheHitRate,
+      duplicateRate: null,
+      renderFailures,
+      userAcceptanceRate: null,
+      arenaWinRate: null,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -360,15 +386,7 @@ router.get('/dashboard', requireUserJWT, async (req: Request, res: Response) => 
   }
 
   // ── 2. Worker Heartbeats ───────────────────────────────────────────────────
-  let workersData: any = { healthy: false, workers: [] };
-  try {
-    const wRes = await fetch(`${apiBase}/health/workers`);
-    if (wRes.ok) {
-      workersData = await wRes.json();
-    }
-  } catch (e: any) {
-    workersData.error = e.message;
-  }
+  const workersData = getWorkerHealthSnapshot();
 
   // ── 3. Pipeline Stage Health (derived from real Supabase job data) ─────────
   let pipelineStages: any[] = [];
@@ -767,46 +785,6 @@ router.get('/jobs/:jobId', requireUserJWT, async (req: Request, res: Response) =
   }
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// GET /api/system/live
-// Lightweight endpoint polled every 5s by WorkerHeartbeatPanel.
-// Returns only worker heartbeats + active job count — no Supabase analytics.
-// ─────────────────────────────────────────────────────────────────────────────
-router.get('/live', requireUserJWT, async (req: Request, res: Response) => {
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010';
-  const supabase = db.getSupabase();
-
-  let workersData: any = { healthy: false, workers: [] };
-  let activeJobCount = 0;
-  let processingJobs: any[] = [];
-
-  try {
-    const wRes = await fetch(`${apiBase}/health/workers`);
-    if (wRes.ok) workersData = await wRes.json();
-  } catch {}
-
-  try {
-    const { data: activeJobs } = await supabase
-      .from('jobs')
-      .select('id, status, progress, video_url, updated_at')
-      .in('status', ['processing', 'queued'])
-      .order('updated_at', { ascending: false })
-      .limit(10);
-    processingJobs = activeJobs || [];
-    activeJobCount = processingJobs.length;
-  } catch {}
-
-  res.json({
-    version: 1,
-    generatedAt: new Date().toISOString(),
-    serverTime: new Date().toISOString(),
-    commit: GIT_COMMIT,
-    workers: workersData,
-    activeJobCount,
-    processingJobs,
-  });
-});
-
 // ── In-memory fallback if system_alerts table is missing ───────────────────
 const MEMORY_ALERTS = new Map<string, any>();
 
@@ -865,44 +843,38 @@ async function syncAlertsToDb(supabase: any, generatedAlerts: any[]) {
 
 router.get('/alerts', requireUserJWT, async (req: Request, res: Response) => {
   const supabase = db.getSupabase();
-  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010';
   const generatedAlerts: any[] = [];
   const now = new Date();
 
   // ── 1. Worker crash-loops ──────────────────────────────────────────────────
-  try {
-    const wRes = await fetch(`${apiBase}/health/workers`);
-    if (wRes.ok) {
-      const wData: any = await wRes.json();
-      for (const w of (wData.workers || [])) {
-        if (w.stopped) {
-          generatedAlerts.push({
-            id: `worker-crash-loop-${w.name}`,
-            severity: 'error',
-            title: `${w.name} crash-looped and stopped`,
-            detail: `Restarted ${w.restarts} times. Manual restart required.`,
-            detectedAt: now.toISOString(),
-          });
-        } else if (!w.running) {
-          generatedAlerts.push({
-            id: `worker-down-${w.name}`,
-            severity: 'error',
-            title: `${w.name} is not running`,
-            detail: `Worker is stopped with ${w.restarts} restart(s).`,
-            detectedAt: now.toISOString(),
-          });
-        } else if (w.restarts > 0) {
-          generatedAlerts.push({
-            id: `worker-restarts-${w.name}`,
-            severity: 'warning',
-            title: `${w.name} has restarted ${w.restarts} time(s)`,
-            detail: `Uptime: ${w.uptimeSeconds ? Math.floor(w.uptimeSeconds / 60) + 'm' : 'unknown'}. Investigate logs.`,
-            detectedAt: now.toISOString(),
-          });
-        }
-      }
+  const wData = getWorkerHealthSnapshot();
+  for (const w of wData.workers) {
+    if (w.stopped) {
+      generatedAlerts.push({
+        id: `worker-crash-loop-${w.name}`,
+        severity: 'error',
+        title: `${w.name} crash-looped and stopped`,
+        detail: `Restarted ${w.restarts} times. Manual restart required.`,
+        detectedAt: now.toISOString(),
+      });
+    } else if (!w.running) {
+      generatedAlerts.push({
+        id: `worker-down-${w.name}`,
+        severity: 'error',
+        title: `${w.name} is not running`,
+        detail: `Worker is stopped with ${w.restarts} restart(s).`,
+        detectedAt: now.toISOString(),
+      });
+    } else if (w.restarts > 0) {
+      generatedAlerts.push({
+        id: `worker-restarts-${w.name}`,
+        severity: 'warning',
+        title: `${w.name} has restarted ${w.restarts} time(s)`,
+        detail: `Uptime: ${w.uptimeSeconds ? Math.floor(w.uptimeSeconds / 60) + 'm' : 'unknown'}. Investigate logs.`,
+        detectedAt: now.toISOString(),
+      });
     }
-  } catch {}
+  }
 
   // ── 2. Job failure rate ───────────────────────────────────────────────────
   try {
@@ -978,9 +950,9 @@ router.get('/alerts', requireUserJWT, async (req: Request, res: Response) => {
 });
 
 // POST /api/system/alerts/:id/acknowledge
-router.post('/alerts/:id/acknowledge', requireUserJWT, async (req: Request, res: Response) => {
+router.post('/alerts/:id/acknowledge', adminAuth, async (req: Request, res: Response) => {
   const id = req.params.id as string;
-  const userId = (req as any).user?.id;
+  const userId = (req as any).user?.id || 'admin';
   const supabase = db.getSupabase();
 
   try {
@@ -989,18 +961,23 @@ router.post('/alerts/:id/acknowledge', requireUserJWT, async (req: Request, res:
       .update({ state: 'ACKNOWLEDGED', acknowledged_by: userId, updated_at: new Date().toISOString() })
       .eq('id', id);
       
-    if (error && error.code === '42P01') {
-      const a = MEMORY_ALERTS.get(id);
-      if (a) MEMORY_ALERTS.set(id, { ...a, state: 'ACKNOWLEDGED', acknowledgedBy: userId });
+    if (error) {
+      if (error.code === '42P01') {
+        const a = MEMORY_ALERTS.get(id);
+        if (a) MEMORY_ALERTS.set(id, { ...a, state: 'ACKNOWLEDGED', acknowledgedBy: userId });
+      } else {
+        throw error;
+      }
     }
     res.json({ success: true });
   } catch (e: any) {
-    res.status(500).json({ error: e.message });
+    const msg = process.env.NODE_ENV === 'production' ? 'Internal server error' : (e?.message || 'Internal server error');
+    res.status(500).json({ error: msg });
   }
 });
 
 // POST /api/system/alerts/:id/resolve
-router.post('/alerts/:id/resolve', requireUserJWT, async (req: Request, res: Response) => {
+router.post('/alerts/:id/resolve', adminAuth, async (req: Request, res: Response) => {
   const id = req.params.id as string;
   const supabase = db.getSupabase();
 
@@ -1010,13 +987,18 @@ router.post('/alerts/:id/resolve', requireUserJWT, async (req: Request, res: Res
       .update({ state: 'RESOLVED', resolved_at: new Date().toISOString(), updated_at: new Date().toISOString() })
       .eq('id', id);
       
-    if (error && error.code === '42P01') {
-      const a = MEMORY_ALERTS.get(id);
-      if (a) MEMORY_ALERTS.set(id, { ...a, state: 'RESOLVED' });
+    if (error) {
+      if (error.code === '42P01') {
+        const a = MEMORY_ALERTS.get(id);
+        if (a) MEMORY_ALERTS.set(id, { ...a, state: 'RESOLVED' });
+      } else {
+        throw error;
+      }
     }
     res.json({ success: true });
   } catch (e: any) {
-    res.status(500).json({ error: e.message });
+    const msg = process.env.NODE_ENV === 'production' ? 'Internal server error' : (e?.message || 'Internal server error');
+    res.status(500).json({ error: msg });
   }
 });
 
@@ -1124,108 +1106,6 @@ router.get('/queue-pressure', requireUserJWT, async (req: Request, res: Response
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// GET /api/system/self-test
-// Comprehensive diagnostic returning PASS/FAIL and latency_ms for all subsystems.
-// ─────────────────────────────────────────────────────────────────────────────
-router.get('/self-test', requireUserJWT, async (req: Request, res: Response) => {
-  const supabase = db.getSupabase();
-  const results: Record<string, { status: string; latency_ms?: number; detail?: string }> = {};
-
-  async function measure(name: string, fn: () => Promise<void> | void) {
-    const start = Date.now();
-    try {
-      await fn();
-      results[name] = { status: 'PASS', latency_ms: Date.now() - start };
-    } catch (e: any) {
-      results[name] = { status: 'FAIL', latency_ms: Date.now() - start, detail: e.message };
-    }
-  }
-
-  // Database
-  await measure('database', async () => {
-    const { error } = await supabase.from('jobs').select('id').limit(1);
-    if (error) throw new Error(error.message);
-  });
-
-  // Supabase Storage
-  await measure('supabase_storage', async () => {
-    const { error } = await supabase.storage.listBuckets();
-    if (error) throw new Error(error.message);
-  });
-
-  // Backblaze
-  await measure('backblaze', async () => {
-    const b2Endpoint = process.env.B2_ENDPOINT;
-    if (!b2Endpoint) throw new Error('B2_ENDPOINT not set');
-    const res = await fetch(b2Endpoint, { method: 'HEAD' });
-    if (!res.ok && res.status !== 401 && res.status !== 404 && res.status !== 400) {
-      // 401/404/400 is fine, it means the API is reachable
-      throw new Error(`B2 returned HTTP ${res.status}`);
-    }
-  });
-
-  // Workers
-  await measure('workers', async () => {
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010';
-    const res = await fetch(`${apiBase}/health/workers`);
-    if (!res.ok) throw new Error('Workers endpoint unreachable');
-  });
-
-  // FFmpeg & yt-dlp
-  const { execSync } = require('child_process');
-  await measure('ffmpeg', () => {
-    execSync(`${process.env.FFMPEG_PATH || 'ffmpeg'} -version`, { stdio: 'ignore' });
-  });
-  await measure('yt_dlp', () => {
-    // some systems might need yt-dlp.exe, fallback
-    const bin = process.platform === 'win32' ? 'yt-dlp' : 'yt-dlp';
-    execSync(`${bin} --version`, { stdio: 'ignore' });
-  });
-
-  // AI Providers
-  await measure('ai_providers', () => {
-    if (!process.env.GOOGLE_AI_API_KEY && !process.env.GROQ_API_KEY) {
-      throw new Error('No AI provider keys found');
-    }
-  });
-
-  // Disk Space
-  await measure('disk_space', () => {
-    try {
-      const fs = require('fs');
-      const stat = fs.statfsSync('/');
-      const free = stat.bavail * stat.bsize;
-      if (free < 500 * 1024 * 1024) throw new Error('Less than 500MB free disk space');
-    } catch (e: any) {
-      // Fallback for systems that don't support statfsSync or different paths
-      if (e.message.includes('Less than')) throw e;
-    }
-  });
-
-  // Memory
-  await measure('memory', () => {
-    const os = require('os');
-    const free = os.freemem();
-    if (free < 256 * 1024 * 1024) throw new Error('Less than 256MB free memory');
-  });
-
-  // Environment Variables
-  await measure('environment_variables', () => {
-    const required = ['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'];
-    const missing = required.filter(k => !process.env[k]);
-    if (missing.length > 0) throw new Error(`Missing: ${missing.join(', ')}`);
-  });
-
-  // Render Queue
-  await measure('render_queue', async () => {
-    const { error } = await supabase.from('jobs').select('id').eq('status', 'queued').limit(1);
-    if (error) throw new Error(error.message);
-  });
-
-  res.json(results);
 });
 
 export default router;

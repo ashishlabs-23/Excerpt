@@ -1,7 +1,5 @@
-import path from 'path';
-import fs from 'fs';
 import { NexusSignal } from './NexusRegistry';
-import { safeSpawnPython } from '../../lib/safeSpawnPython';
+import { safeSpawnPython, resolvePythonScriptPath } from '../../lib/safeSpawnPython';
 
 interface CropPlanRegion {
   track: number;
@@ -32,6 +30,7 @@ interface CropPlanResult {
   count: number;
   status: string;
   detection_backend: string;
+  detector_backend?: string;
   content_type: string;
   content_type_breakdown?: Record<string, number>;
   recommended_zoom: number;
@@ -48,14 +47,7 @@ interface CropPlanResult {
 
 export class CinematicCropping {
   private getUnifiedScriptPath(): string | null {
-    const candidates = [
-      path.join(process.cwd(), 'scripts', 'unified_crop_planner.py'),
-      path.join(process.cwd(), 'apps', 'api', 'scripts', 'unified_crop_planner.py'),
-      path.join(__dirname, '..', 'scripts', 'unified_crop_planner.py'),
-      path.join(__dirname, '..', '..', 'scripts', 'unified_crop_planner.py'),
-    ];
-
-    return candidates.find((candidate) => fs.existsSync(candidate)) || null;
+    return resolvePythonScriptPath('unified_crop_planner.py');
   }
 
   /**

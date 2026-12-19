@@ -27,6 +27,14 @@ export interface HardwareEncoderProfile {
   getArgs: (isDraft: boolean) => string[];
 }
 
+export function getFfmpegThreads(): string {
+  const raw = process.env.EXCERPT_FFMPEG_THREADS?.trim();
+  if (raw && /^\d+$/.test(raw)) {
+    return raw;
+  }
+  return '0';
+}
+
 export const HARDWARE_ENCODER_CONFIGS: Record<string, HardwareEncoderProfile> = {
   qsv: {
     name: 'Intel Quick Sync Video (h264_qsv)',
@@ -93,7 +101,7 @@ export const HARDWARE_ENCODER_CONFIGS: Record<string, HardwareEncoderProfile> = 
     getArgs: (isDraft: boolean) => [
       '-c:v', 'libx264',
       '-preset', isDraft ? 'veryfast' : (process.env.NODE_ENV === 'production' ? 'veryfast' : 'fast'),
-      '-threads', '0',
+      '-threads', getFfmpegThreads(),
       '-crf', isDraft ? '22' : '18',
       '-maxrate', isDraft ? '8M' : '12M',
       '-bufsize', isDraft ? '12M' : '16M',

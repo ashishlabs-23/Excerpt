@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import { supabase } from '../services/supabaseService';
+import { requireUserJWT } from '../middleware/auth';
 
 const router: Router = Router();
+
+router.use(requireUserJWT);
 
 /**
  * GET /api/system/arena/candidates
  * Fetches two diverse candidates from a random completed job to present to the human reviewer.
- * Note: A real implementation would fetch from a pending queue, but for now we'll mock the response.
  */
 router.get('/candidates', async (req, res) => {
   try {
@@ -18,56 +20,42 @@ router.get('/candidates', async (req, res) => {
       .order('created_at', { ascending: false })
       .limit(10);
 
-    if (!error && clips && clips.length >= 2) {
-      const first = clips[0];
-      const second = clips.find(c => c.id !== first.id && c.job_id === first.job_id) || clips[1];
-
-      return res.json({
-        job_id: first.job_id || 'db-job-id',
-        video_url: first.video_url || second.video_url,
-        candidateA: {
-          id: first.id,
-          start_time: first.start_time ?? 0,
-          end_time: first.end_time ?? 30,
-          title: first.title || 'Candidate A',
-          video_url: first.video_url,
-          reason: first.metadata?.reasons || ['Strong hook', 'High virality score']
-        },
-        candidateB: {
-          id: second.id,
-          start_time: second.start_time ?? 0,
-          end_time: second.end_time ?? 30,
-          title: second.title || 'Candidate B',
-          video_url: second.video_url,
-          reason: second.metadata?.reasons || ['Better payoff', 'Tighter edit']
-        }
-      });
+    if (error) {
+      console.error('[ArenaRoute] Database query failed:', error.message);
+      return res.status(503).json({ error: 'Arena candidates temporarily unavailable.' });
     }
+
+    if (!clips || clips.length < 2) {
+      return res.status(404).json({ error: 'Insufficient completed clips available for comparison.' });
+    }
+
+    const first = clips[0];
+    const second = clips.find(c => c.id !== first.id && c.job_id === first.job_id) || clips[1];
+
+    return res.json({
+      job_id: first.job_id || 'db-job-id',
+      video_url: first.video_url || second.video_url,
+      candidateA: {
+        id: first.id,
+        start_time: first.start_time ?? 0,
+        end_time: first.end_time ?? 30,
+        title: first.title || 'Candidate A',
+        video_url: first.video_url,
+        reason: first.metadata?.reasons || ['Strong hook', 'High virality score']
+      },
+      candidateB: {
+        id: second.id,
+        start_time: second.start_time ?? 0,
+        end_time: second.end_time ?? 30,
+        title: second.title || 'Candidate B',
+        video_url: second.video_url,
+        reason: second.metadata?.reasons || ['Better payoff', 'Tighter edit']
+      }
+    });
   } catch (err: any) {
-    console.warn('[ArenaRoute] Database query fallback active:', err.message);
+    console.error('[ArenaRoute] Database query error:', err.message);
+    return res.status(503).json({ error: 'Arena candidates temporarily unavailable.' });
   }
-
-  // Fallback when database has fewer than 2 completed clips
-  res.json({
-    job_id: 'mock-job-id',
-    video_url: 'https://example.com/mock-video.mp4',
-    candidateA: {
-      id: 'cand_a_123',
-      start_time: 15.0,
-      end_time: 45.0,
-      title: 'Candidate A Title',
-      video_url: '',
-      reason: ['Strong hook', 'Emotional peak']
-    },
-    candidateB: {
-      id: 'cand_b_456',
-      start_time: 15.5,
-      end_time: 44.5,
-      title: 'Candidate B Title',
-      video_url: '',
-      reason: ['Better payoff', 'Tighter edit']
-    }
-  });
 });
 
 /**
@@ -94,13 +82,15 @@ router.post('/vote', async (req, res) => {
       });
 
     if (error) {
-      console.warn('[ArenaRoute] Failed to record vote to DB (mock fallback active):', error.message);
+      console.error('[ArenaRoute] Failed to record vote to DB:', error.message);
+      return res.status(503).json({ error: 'Failed to persist arena vote.' });
     }
-  } catch (err: any) {
-    console.warn('[ArenaRoute] Database offline, recorded in local memory:', err.message);
-  }
 
-  res.json({ success: true });
+    return res.json({ success: true });
+  } catch (err: any) {
+    console.error('[ArenaRoute] Database error while recording vote:', err.message);
+    return res.status(503).json({ error: 'Failed to persist arena vote.' });
+  }
 });
 
 export default router;

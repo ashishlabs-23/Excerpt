@@ -97,5 +97,31 @@ services:
       - key: VOICEOVER_MAX_SEGMENTS
         value: 50
 
+  # ─── Optional Paid-Plan Topology (API-only + Dedicated Worker) ───
+  # When upgrading beyond Render Free, set SPAWN_WORKERS: "false" on excerpt-api
+  # above and enable a dedicated background worker service below so heavy FFmpeg
+  # renders never starve API request latency or trigger OOM kills on the web dyno.
+  #
+  # - type: worker
+  #   name: excerpt-worker
+  #   env: docker
+  #   dockerfilePath: Dockerfile.render
+  #   dockerCommand: node src/workers/videoWorker.js
+  #   region: singapore
+  #   plan: standard
+  #   envVars:
+  #     - key: NODE_ENV
+  #       value: production
+  #     - key: NODE_OPTIONS
+  #       value: --max-old-space-size=1536
+  #     - key: EXCERPT_HW_ACCEL
+  #       value: cpu
+  #     - key: SUPABASE_URL
+  #       sync: false
+  #     - key: SUPABASE_SERVICE_ROLE_KEY
+  #       sync: false
+  #     - key: YTDLP_COOKIES_B64
+  #       sync: false
+
 
 

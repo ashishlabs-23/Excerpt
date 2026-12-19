@@ -16,9 +16,9 @@
     "typecheck": "node ../../tools/tsc.js --noEmit",
     "test": "node ../../tools/jest.js --config jest.config.js",
     "test:coverage": "node ../../tools/jest.js --config jest.config.js --coverage",
-    "benchmark-clips": "npx tsx scripts/benchmark.ts",
-    "benchmark-graphics": "npx ts-node scripts/benchmark-graphics.ts",
-    "benchmark-cache": "npx tsx scripts/benchmark-cache.ts"
+    "benchmark-clips": "npx tsx ../../benchmarks/runners/benchmark.ts",
+    "benchmark-graphics": "npx tsx ../../benchmarks/runners/benchmark-graphics.ts",
+    "benchmark-cache": "npx tsx ../../benchmarks/runners/benchmark-cache.ts"
   },
   "keywords": [],
   "author": "",
@@ -31,11 +31,6 @@
     "@aws-sdk/s3-request-presigner": "^3.1075.0",
     "@google/generative-ai": "^0.24.1",
     "@supabase/supabase-js": "^2.100.1",
-    "@types/multer": "^2.1.0",
-    "@types/pg": "^8.20.0",
-    "@types/ws": "^8.18.1",
-    "better-sqlite3": "^11.8.1",
-    "body-parser": "^2.2.2",
     "compression": "^1.8.1",
     "cors": "^2.8.6",
     "dotenv": "^17.3.1",
@@ -52,20 +47,20 @@
     "morgan": "^1.10.1",
     "multer": "^2.1.1",
     "p-limit": "^3.1.0",
-    "pg": "^8.22.0",
     "ws": "^8.21.0"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/fluent-ffmpeg": "^2.1.28",
-    "@types/jest": "^30.0.0",
-    "@types/node": "^25.5.0",
-    "jest": "^30.4.2",
+    "@types/jest": "^29.5.12",
+    "@types/multer": "^2.1.0",
+    "@types/node": "^20.12.0",
+    "@types/ws": "^8.18.1",
+    "jest": "^29.7.0",
     "nodemon": "^3.1.14",
-    "ts-jest": "^29.4.11",
+    "ts-jest": "^29.1.4",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.4.5"
   }
 }

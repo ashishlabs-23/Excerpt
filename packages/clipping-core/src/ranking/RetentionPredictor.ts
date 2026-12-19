@@ -64,7 +64,9 @@ export class RetentionPredictor {
 
     // 1. Calculate Pacing Metrics
     const totalWords = words.length;
-    const effectiveSpeechMinutes = dur / 60;
+    const totalDeadAir = deadAirGaps.reduce((sum, g) => sum + Math.max(0, g.end - g.start), 0);
+    const activeSpeechSec = Math.max(1, dur - totalDeadAir);
+    const effectiveSpeechMinutes = activeSpeechSec / 60;
     const wpm = effectiveSpeechMinutes > 0 ? Math.round(totalWords / effectiveSpeechMinutes) : 140;
 
     // Calculate rolling WPM in 2-second buckets to measure variance
@@ -75,8 +77,6 @@ export class RetentionPredictor {
     }
     const meanCount = bucketCounts.reduce((a, b) => a + b, 0) / Math.max(1, bucketCounts.length);
     const variance = bucketCounts.reduce((acc, c) => acc + Math.pow(c - meanCount, 2), 0) / Math.max(1, bucketCounts.length);
-
-    const totalDeadAir = deadAirGaps.reduce((sum, g) => sum + (g.end - g.start), 0);
 
     // 2. Initial Hook Retention at t = 3.0s
     // Optimal hook: initialHookScore >= 0.8, loudness > -18 LUFS, WPM >= 150
@@ -98,16 +98,26 @@ export class RetentionPredictor {
     // Base decay rate per second after t = 3s (typically ~0.6% to 1.8% per second on TikTok)
     const baseDecay = 0.012 - (variance > 2 ? 0.003 : 0);
 
+    // Non-linear hazard distribution weights for the 3-second hook gate (front-loaded drop)
+    const hookWeights = [0.50, 0.30, 0.20];
+    const totalHookDrop = 1.0 - r3;
+
     for (let t = 1; t <= dur; t++) {
       let stepDecay: number;
 
       if (t <= RetentionPredictor.HOOK_WINDOW_SEC) {
-        // Fast steep initial drop during the 3-second hook evaluation
-        const hookDropPerSec = (1.0 - r3) / RetentionPredictor.HOOK_WINDOW_SEC;
-        stepDecay = hookDropPerSec;
+        // Steep, front-loaded hazard decay during the 3-second hook evaluation (lands on r3 at t=3)
+        stepDecay = totalHookDrop * (hookWeights[t - 1] ?? 1 / RetentionPredictor.HOOK_WINDOW_SEC);
       } else {
-        // Baseline decay
-        stepDecay = baseDecay;
+        // Gradual mid-body hazard decay: viewers who survive longer churn more slowly
+        const bodyProgress = (t - RetentionPredictor.HOOK_WINDOW_SEC) / Math.max(1, dur - RetentionPredictor.HOOK_WINDOW_SEC);
+        const survivalHazardScale = 1.15 - 0.35 * bodyProgress;
+        stepDecay = baseDecay * survivalHazardScale;
+
+        // Anticipation plateau near payoff (final ~15% of clip)
+        if (bodyProgress >= 0.85) {
+          stepDecay *= 0.65;
+        }
 
         // Check if inside dead-air pause (penalize drop-off)
         const isDeadAir = deadAirGaps.some(g => t >= g.start && t <= g.end);
@@ -115,9 +125,13 @@ export class RetentionPredictor {
           stepDecay *= 2.2;
         }
 
-        // Check if active speaker switch or visual transition re-engages viewer
+        // Count visual/speaker switches in trailing 4s window for switch-fatigue penalty
+        const recentSwitches = activeSpeakerSwitchTimes.filter(st => st > t - 4 && st <= t).length;
         const isTransition = activeSpeakerSwitchTimes.some(st => Math.abs(st - t) <= 0.8);
-        if (isTransition) {
+        if (recentSwitches > 2) {
+          // Over-cutting (> ~1 cut per 2s) causes viewer fatigue rather than re-engagement
+          stepDecay *= 1.35;
+        } else if (isTransition) {
           stepDecay = 0.0; // Dopamine recovery halts drop-off by plateauing (preserves dR/dt <= 0)
         }
       }
@@ -125,7 +139,7 @@ export class RetentionPredictor {
       const prevR = currentR;
       currentR = Math.max(0.12, Math.min(prevR, currentR - stepDecay));
 
-      // Flag steep drop-off points (loss > 4% in 1 second)
+      // Flag steep drop-off points (loss >= 3.5% in 1 second)
       if (prevR - currentR >= 0.035 && t > 2) {
         criticalDropoffs.push(t);
       }
@@ -137,7 +151,8 @@ export class RetentionPredictor {
     }
 
     const avgRetention = curve.reduce((acc, p) => acc + p.retentionPct, 0) / curve.length;
-    const hookDropoff3s = curve.find(p => p.timeSec === 3)?.retentionPct ?? Math.round(r3 * 100);
+    const hookTargetSec = Math.min(3, dur);
+    const hookDropoff3s = curve.find(p => p.timeSec === hookTargetSec)?.retentionPct ?? Math.round(r3 * 100);
 
     // Virality Index: 40% 3s hook + 40% avg retention + 20% pacing bonus
     const pacingBonus = Math.min(20, Math.max(0, (wpm >= 140 && wpm <= 200 ? 20 : 10) - totalDeadAir * 2));

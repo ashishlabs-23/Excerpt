@@ -15,8 +15,8 @@ export interface SnappedBoundaryResult {
   startSec: number;
   endSec: number;
   durationSec: number;
-  startSnappedTo: 'word_start' | 'silence' | 'raw';
-  endSnappedTo: 'word_end' | 'silence' | 'raw';
+  startSnappedTo: 'word_start' | 'silence' | 'shot_boundary' | 'raw';
+  endSnappedTo: 'word_end' | 'silence' | 'shot_boundary' | 'raw';
   startPreRollAppliedMs: number;
   endPostRollAppliedMs: number;
   truncatedWordAvoided: boolean;
@@ -41,13 +41,17 @@ export class AcousticBoundarySnapper {
     const safetyMargin = options.precedingSafetyMarginSec ?? 0.08;
     const attackProtection = options.attackProtectionSec ?? 0.02;
 
-    // Find preceding speech word
-    const targetIdx = allWords.indexOf(targetWord);
-    let precedingWord: WordTimestamp | undefined = targetIdx > 0 ? allWords[targetIdx - 1] : undefined;
+    // Match by object identity OR timestamp tolerance so cloned word objects work reliably.
+    const chronoWords = [...allWords].sort((a, b) => a.start - b.start || a.end - b.end);
+    const isSameWord = (w: WordTimestamp): boolean =>
+      w === targetWord || (Math.abs(w.start - targetWord.start) <= 0.001 && Math.abs(w.end - targetWord.end) <= 0.001);
+
+    const targetIdx = chronoWords.findIndex(isSameWord);
+    let precedingWord: WordTimestamp | undefined = targetIdx > 0 ? chronoWords[targetIdx - 1] : undefined;
     if (!precedingWord) {
-      for (let i = allWords.length - 1; i >= 0; i--) {
-        if (allWords[i].start < targetWord.start && allWords[i] !== targetWord) {
-          precedingWord = allWords[i];
+      for (let i = chronoWords.length - 1; i >= 0; i--) {
+        if (chronoWords[i].start < targetWord.start && !isSameWord(chronoWords[i])) {
+          precedingWord = chronoWords[i];
           break;
         }
       }
@@ -126,8 +130,10 @@ export class AcousticBoundarySnapper {
     targetWord: WordTimestamp,
     allWords: WordTimestamp[]
   ): number {
+    const isSameWord = (w: WordTimestamp): boolean =>
+      w === targetWord || (Math.abs(w.start - targetWord.start) <= 0.001 && Math.abs(w.end - targetWord.end) <= 0.001);
     const precedingWords = allWords.filter(
-      (w) => w.start < targetWord.start && w !== targetWord
+      (w) => w.start < targetWord.start && !isSameWord(w)
     );
     if (precedingWords.length > 0) {
       const prevWord = precedingWords.reduce((latest, curr) =>
@@ -212,6 +218,7 @@ export class AcousticBoundarySnapper {
       sourceDurationSec?: number;
       safeUpperBoundSec?: number;
       safeLowerBoundSec?: number;
+      shotBoundariesSec?: number[];
     } = {}
   ): SnappedBoundaryResult {
     const minDur = options.minDurationSec ?? 15.0;
@@ -234,10 +241,12 @@ export class AcousticBoundarySnapper {
         (w) => rawStartSec > w.start && rawStartSec < w.end
       );
 
+      let activeStartWord: WordTimestamp | undefined;
       if (intersectingStartWord) {
         finalStart = Math.max(0, intersectingStartWord.start - preRollSec);
         startSnappedTo = 'word_start';
         truncatedWordAvoided = true;
+        activeStartWord = intersectingStartWord;
       } else {
         const candidateStartWords = words.filter(
           (w) => Math.abs(w.start - rawStartSec) <= searchWindowSec
@@ -249,10 +258,10 @@ export class AcousticBoundarySnapper {
           );
           finalStart = Math.max(0, closestWord.start - preRollSec);
           startSnappedTo = 'word_start';
+          activeStartWord = closestWord;
         }
       }
 
-      const activeStartWord = intersectingStartWord || words.find(w => Math.abs(w.start - rawStartSec) <= searchWindowSec);
       if (activeStartWord) {
         const feasibleStart = this.calculateFeasibleStartInterval(activeStartWord, words);
         if (!feasibleStart.isFeasible) {
@@ -270,6 +279,23 @@ export class AcousticBoundarySnapper {
       if (precedingSilence) {
         finalStart = Math.max(0, precedingSilence.end - 0.05);
         startSnappedTo = 'silence';
+      }
+
+      // Optional shot-boundary alignment (pick closest eligible boundary outside active speech words)
+      if (options.shotBoundariesSec && options.shotBoundariesSec.length > 0) {
+        const eligibleStartShots = options.shotBoundariesSec.filter(
+          (sb) =>
+            Math.abs(sb - finalStart) <= 0.35 &&
+            sb <= finalStart + 0.25 &&
+            !words.some((w) => sb > w.start && sb < w.end)
+        );
+        if (eligibleStartShots.length > 0) {
+          const nearbyShot = eligibleStartShots.reduce((best, curr) =>
+            Math.abs(curr - finalStart) < Math.abs(best - finalStart) ? curr : best
+          );
+          finalStart = Math.max(0, nearbyShot);
+          startSnappedTo = 'shot_boundary';
+        }
       }
 
       // Respect safeLowerBoundSec if provided
@@ -313,6 +339,23 @@ export class AcousticBoundarySnapper {
       if (succeedingSilence) {
         finalEnd = succeedingSilence.start + 0.1;
         endSnappedTo = 'silence';
+      }
+
+      // Optional shot-boundary alignment (pick closest eligible boundary outside active speech words)
+      if (options.shotBoundariesSec && options.shotBoundariesSec.length > 0) {
+        const eligibleEndShots = options.shotBoundariesSec.filter(
+          (sb) =>
+            Math.abs(sb - finalEnd) <= 0.35 &&
+            sb >= finalEnd - 0.25 &&
+            !words.some((w) => sb > w.start && sb < w.end)
+        );
+        if (eligibleEndShots.length > 0) {
+          const nearbyShot = eligibleEndShots.reduce((best, curr) =>
+            Math.abs(curr - finalEnd) < Math.abs(best - finalEnd) ? curr : best
+          );
+          finalEnd = nearbyShot;
+          endSnappedTo = 'shot_boundary';
+        }
       }
 
       // Respect safeUpperBoundSec if provided (Strict Zero-Bleed)

@@ -110,7 +110,21 @@ export class CandidateGenerator {
       }
     }
 
-    story.candidate_ranges = candidates;
+    // Deduplicate identical or near-identical candidate windows and drop degenerate ranges
+    const deduped: CandidateRange[] = [];
+    for (const c of candidates) {
+      if (!Number.isFinite(c.start) || !Number.isFinite(c.end) || c.end <= c.start) {
+        continue;
+      }
+      const isDuplicate = deduped.some(
+        existing => Math.abs(existing.start - c.start) < 0.5 && Math.abs(existing.end - c.end) < 0.5
+      );
+      if (!isDuplicate) {
+        deduped.push(c);
+      }
+    }
+
+    story.candidate_ranges = deduped;
     return story;
   }
 }

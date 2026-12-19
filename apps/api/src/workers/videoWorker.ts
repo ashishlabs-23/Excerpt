@@ -37,6 +37,7 @@ import { NexusRegistry } from '../services/nexus/NexusRegistry';
 import { LearningService } from '../services/nexus/LearningService';
 import { JobStateMachine, JobStatus } from '../utils/JobStateMachine';
 import { JobFinalizerService } from '../services/render/JobFinalizerService';
+import { computeRenderCacheKey } from '../services/render/renderCacheKey';
 import { NEXUS_FEATURES, isMultiModalEnabled, EXPERIMENTAL_FEATURES, isOrchestratorEnabled, ORCHESTRATOR_FEATURES, getActiveTiers, MIN_QUALIFYING_EVENT_CONFIDENCE } from '../config/features';
 import { CategoryClassifier } from '../services/intelligence/CategoryClassifier';
 import { createDefaultContext, PipelineContext } from '../services/intelligence/PipelineContext';
@@ -1997,12 +1998,6 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
         }
       }
 
-      // Compute global render hash for deduplication
-      const crypto = require('crypto');
-      const hashPayload = `${data.videoUrl}_${renderStart}_${renderEnd}_${JSON.stringify(cropPlan || {})}`;
-      const candidateHash = crypto.createHash('md5').update(hashPayload).digest('hex');
-      const generationKey = candidateHash;
-
       const clipTitle = (clip as any).enhancements?.title || clip.title || `Viral Fragment #${clipId.slice(0, 4)}`;
       const hookText = (clip as any).enhancements?.hook || clip.hook || clip.content;
       const summaryText = (clip as any).enhancements?.description || clip.summary || clip.content;
@@ -2016,6 +2011,29 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
         (w: any) => typeof w.start === 'number' && typeof w.end === 'number' && w.end > renderStart && w.start < renderEnd
       );
       (clip as any).words = rawClipWords;
+
+      // Compute canonical L5 render cache hash (shared with renderWorker)
+      const is169_1 = (data as any).aspectRatio === '16:9' || (data as any).aspectRatio === '1920-1080';
+      const effectiveFraming1 = (data as any).framingMode || (is169_1 ? 'widescreen' : 'smart_crop');
+      const rawHook1 = hookText || (clip as any)?.title || '';
+      const finalHook1 = (effectiveFraming1 === 'fit_headline')
+        ? aiService.formatViralMemeHeadline(rawHook1)
+        : rawHook1;
+      const effectiveCropPlanForCache = (is169_1 || (data as any)?.framingMode === 'fit_headline' || (data as any)?.framingMode === 'fit_letterbox') ? null : cropPlan;
+      const effectiveCaptionStyle1 = (data as any)?.captionPolicy?.style || (data as any)?.caption_style || (data as any)?.captionPreset || (data as any)?.caption_preset || 'submagic';
+      const candidateHash = computeRenderCacheKey({
+        urlToHash: videoUrl || data.videoUrl,
+        clipStart: renderStart,
+        clipEnd: renderEnd,
+        cropPlan: effectiveCropPlanForCache,
+        aspectRatio: (data as any).aspectRatio || '9:16',
+        framingMode: effectiveFraming1,
+        captionStyle: effectiveCaptionStyle1,
+        captionWords: rawClipWords,
+        generationMode: userRequestedMode,
+        hookText: finalHook1,
+      });
+      const generationKey = candidateHash;
 
       // Plan micro jump-cuts to eliminate dead-air pauses (>0.55s)
       let jumpCutPlan: any = null;
@@ -2154,13 +2172,6 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
       }
       
       dbClips.push(dbClip);
-
-      const is169_1 = (data as any).aspectRatio === '16:9' || (data as any).aspectRatio === '1920-1080';
-      const effectiveFraming1 = (data as any).framingMode || (is169_1 ? 'widescreen' : 'smart_crop');
-      const rawHook1 = hookText || (clip as any)?.title || '';
-      const finalHook1 = (effectiveFraming1 === 'fit_headline')
-        ? aiService.formatViralMemeHeadline(rawHook1)
-        : rawHook1;
 
       const renderJobData = {
         job_id: jobId,
@@ -2433,6 +2444,12 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
     }
 
     // Transition parent job to WAITING_RENDER and release worker slot immediately
+    const detectedBackends = dbClips
+      .map((c: any) => c?.metadata?.nexus?.crop_plan?.detector_backend || c?.metadata?.nexus?.crop_plan?.detection_backend)
+      .filter((b: any): b is string => typeof b === 'string' && b.length > 0);
+    const primaryDetectorBackend = detectedBackends[0] || null;
+    const anyCropFallback = dbClips.some((c: any) => Boolean(c?.metadata?.nexus?.crop_plan?.fallback_used));
+
     await JobStateMachine.transition(db, jobId, JobStatus.WAITING_RENDER, {
       progress: 85,
       expected_render_jobs: expectedJobs,
@@ -2447,6 +2464,11 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
         ranking_ms: monitor.stages.stage_6_ranking?.durationMs ?? null,
         generation_mode: generationMode,
         cache_hit: isCacheHit,
+        rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+        durationMs: totalExecutionTimeMs,
+        hwAccel: process.env.EXCERPT_HW_ACCEL || (process.env.NODE_ENV === 'production' ? 'cpu' : 'qsv'),
+        fallbackUsed: Boolean(pipelineContext.category?.fallback_used || anyCropFallback || (!isCacheHit && generationMode !== 'ai')),
+        detectorBackend: primaryDetectorBackend,
       }
     });
 
@@ -2487,6 +2509,11 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
         : Array.isArray((debugData as any)?.download?.attempts)
           ? (debugData as any).download.attempts
           : [],
+      rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+      durationMs: totalExecutionTimeMs,
+      hwAccel: process.env.EXCERPT_HW_ACCEL || (process.env.NODE_ENV === 'production' ? 'cpu' : 'qsv'),
+      fallbackUsed: Boolean((debugData as any)?.category?.fallback_used),
+      detectorBackend: (debugData as any)?.cropPlan?.detector_backend || (debugData as any)?.cropPlan?.detection_backend || null,
     };
     const pipelineSummary = {
       modules_run: Array.from(monitor.run),

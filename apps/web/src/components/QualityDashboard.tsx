@@ -6,14 +6,14 @@ import { Shield, Zap, RefreshCw, Layers, CheckCircle2, AlertTriangle, Play, Awar
 import { authFetch } from "@/lib/api";
 
 interface QualityMetrics {
-  draftRuntime: number;
-  qualityRuntime: number;
-  generateMoreRuntime: number;
-  cacheHitRate: number;
-  duplicateRate: number;
-  renderFailures: number;
-  userAcceptanceRate: number;
-  arenaWinRate: number;
+  draftRuntime: number | null;
+  qualityRuntime: number | null;
+  generateMoreRuntime: number | null;
+  cacheHitRate: number | null;
+  duplicateRate: number | null;
+  renderFailures: number | null;
+  userAcceptanceRate: number | null;
+  arenaWinRate: number | null;
 }
 
 export const QualityDashboard: React.FC = () => {
@@ -77,65 +77,65 @@ export const QualityDashboard: React.FC = () => {
   const items = [
     {
       label: "Draft Runtime",
-      value: `${metrics.draftRuntime}s`,
+      value: metrics.draftRuntime !== null ? `${metrics.draftRuntime}s` : "N/A",
       target: "< 120s",
-      status: metrics.draftRuntime < 120 ? "passing" : "failing",
+      status: metrics.draftRuntime === null ? "no-data" : metrics.draftRuntime < 120 ? "passing" : "failing",
       icon: Zap,
       color: "text-amber-400",
     },
     {
       label: "Quality Runtime",
-      value: `${(metrics.qualityRuntime / 60).toFixed(1)}m`,
+      value: metrics.qualityRuntime !== null ? `${(metrics.qualityRuntime / 60).toFixed(1)}m` : "N/A",
       target: "< 5m",
-      status: metrics.qualityRuntime < 300 ? "passing" : "failing",
+      status: metrics.qualityRuntime === null ? "no-data" : metrics.qualityRuntime < 300 ? "passing" : "failing",
       icon: RefreshCw,
       color: "text-primary",
     },
     {
       label: "Explorer (More)",
-      value: `${metrics.generateMoreRuntime}s`,
+      value: metrics.generateMoreRuntime !== null ? `${metrics.generateMoreRuntime}s` : "N/A",
       target: "< 90s",
-      status: metrics.generateMoreRuntime < 90 ? "passing" : "failing",
+      status: metrics.generateMoreRuntime === null ? "no-data" : metrics.generateMoreRuntime < 90 ? "passing" : "failing",
       icon: Play,
       color: "text-emerald-400",
     },
     {
       label: "Cache Hit Rate",
-      value: `${metrics.cacheHitRate}%`,
+      value: metrics.cacheHitRate !== null ? `${metrics.cacheHitRate}%` : "N/A",
       target: "> 90%",
-      status: metrics.cacheHitRate >= 90 ? "passing" : "failing",
+      status: metrics.cacheHitRate === null ? "no-data" : metrics.cacheHitRate >= 90 ? "passing" : "failing",
       icon: Layers,
       color: "text-blue-400",
     },
     {
       label: "Duplicate Rate",
-      value: `${metrics.duplicateRate}%`,
+      value: metrics.duplicateRate !== null ? `${metrics.duplicateRate}%` : "N/A",
       target: "< 1%",
-      status: metrics.duplicateRate < 1 ? "passing" : "failing",
+      status: metrics.duplicateRate === null ? "no-data" : metrics.duplicateRate < 1 ? "passing" : "failing",
       icon: Shield,
       color: "text-indigo-400",
     },
     {
       label: "Render Failures",
-      value: `${metrics.renderFailures}%`,
+      value: metrics.renderFailures !== null ? `${metrics.renderFailures}%` : "N/A",
       target: "< 2%",
-      status: metrics.renderFailures < 2 ? "passing" : "failing",
+      status: metrics.renderFailures === null ? "no-data" : metrics.renderFailures < 2 ? "passing" : "failing",
       icon: AlertTriangle,
       color: "text-rose-400",
     },
     {
       label: "Acceptance Rate",
-      value: `${metrics.userAcceptanceRate}%`,
+      value: metrics.userAcceptanceRate !== null ? `${metrics.userAcceptanceRate}%` : "N/A",
       target: "> 70%",
-      status: metrics.userAcceptanceRate >= 70 ? "passing" : "failing",
+      status: metrics.userAcceptanceRate === null ? "no-data" : metrics.userAcceptanceRate >= 70 ? "passing" : "failing",
       icon: CheckCircle2,
       color: "text-emerald-400",
     },
     {
       label: "Arena Win Rate",
-      value: `${metrics.arenaWinRate}%`,
+      value: metrics.arenaWinRate !== null ? `${metrics.arenaWinRate}%` : "N/A",
       target: "> 65%",
-      status: metrics.arenaWinRate >= 65 ? "passing" : "failing",
+      status: metrics.arenaWinRate === null ? "no-data" : metrics.arenaWinRate >= 65 ? "passing" : "failing",
       icon: Award,
       color: "text-amber-400",
     },
@@ -163,25 +163,30 @@ export const QualityDashboard: React.FC = () => {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
           {items.map((item, idx) => {
             const Icon = item.icon;
-            const isPassing = item.status === "passing";
-            return (
-              <motion.div
-                key={item.label}
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ delay: idx * 0.05 }}
-                className="p-5 rounded-2xl border border-white/5 bg-black/30 hover:border-white/10 transition-all flex flex-col justify-between"
-              >
-                <div className="flex items-center justify-between mb-4">
-                  <div className={`w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center ${item.color}`}>
-                    <Icon size={16} />
-                  </div>
-                  <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded ${
-                    isPassing ? "text-emerald-400 bg-emerald-500/10" : "text-rose-400 bg-rose-500/10"
-                  }`}>
-                    {isPassing ? "PASS" : "FAIL"}
-                  </span>
-                </div>
+                const isPassing = item.status === "passing";
+                const isNoData = item.status === "no-data";
+                return (
+                  <motion.div
+                    key={item.label}
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ delay: idx * 0.05 }}
+                    className="p-5 rounded-2xl border border-white/5 bg-black/30 hover:border-white/10 transition-all flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between mb-4">
+                      <div className={`w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center ${item.color}`}>
+                        <Icon size={16} />
+                      </div>
+                      <span className={`text-[8px] font-black uppercase px-2 py-0.5 rounded ${
+                        isNoData
+                          ? "text-white/40 bg-white/5"
+                          : isPassing
+                            ? "text-emerald-400 bg-emerald-500/10"
+                            : "text-rose-400 bg-rose-500/10"
+                      }`}>
+                        {isNoData ? "NO DATA" : isPassing ? "PASS" : "FAIL"}
+                      </span>
+                    </div>
 
                 <div>
                   <h3 className="text-white/40 text-[9px] font-bold uppercase tracking-wider mb-1">{item.label}</h3>

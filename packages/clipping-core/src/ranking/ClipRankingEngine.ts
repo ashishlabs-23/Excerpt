@@ -1,10 +1,12 @@
 import { AuditableEvaluation } from '../evaluation/types';
+import { ClipCandidate } from '../candidates/types';
 import { RankingProfile, RankingPlan, RenderJob } from './types';
 import { RetentionPredictor } from './RetentionPredictor';
 
 interface ScoredCandidate {
   evaluation: AuditableEvaluation;
   compositeScore: number;
+  mmrScore?: number;
 }
 
 export class ClipRankingEngine {
@@ -41,25 +43,56 @@ export class ClipRankingEngine {
       const endMs = sc.evaluation.judgeDecision.recommendedBoundaryChanges?.newEndMs ?? c.endMs;
       const durationSec = Math.max(1, (endMs - startMs) / 1000);
 
-      // Algorithmic retention prediction (normalizes ms or sec word tokens)
+      // Algorithmic retention prediction (normalizes ms or sec word tokens and rebases to clip start)
+      const clipStartSec = startMs / 1000;
+      const clipEndSec = endMs / 1000;
       const candidateWords = Array.isArray(c.words) ? c.words : [];
+      const rawWords = candidateWords.map((w) => {
+        const startSec = typeof w.startMs === 'number'
+          ? w.startMs / 1000
+          : (typeof w.start === 'number' ? w.start : 0);
+        const endSec = typeof w.endMs === 'number'
+          ? w.endMs / 1000
+          : (typeof w.end === 'number' ? w.end : startSec);
+        return {
+          word: w.word || '',
+          start: startSec,
+          end: endSec,
+        };
+      });
+      const minWordStart = rawWords.length > 0 ? Math.min(...rawWords.map(w => w.start)) : 0;
+      const maxWordEnd = rawWords.length > 0 ? Math.max(...rawWords.map(w => w.end)) : 0;
+      const shouldRebase =
+        clipStartSec > 0 &&
+        rawWords.length > 0 &&
+        minWordStart >= clipStartSec - 0.5 &&
+        (maxWordEnd > durationSec + 0.5 || clipStartSec >= 3.0) &&
+        maxWordEnd <= clipEndSec + 1.0;
+
       const retention = RetentionPredictor.predictRetention({
         durationSec,
-        words: candidateWords.map((w) => {
-          const startSec = typeof w.startMs === 'number'
-            ? w.startMs / 1000
-            : (typeof w.start === 'number' ? (w.start > 1000 && durationSec < 600 ? w.start / 1000 : w.start) : 0);
-          const endSec = typeof w.endMs === 'number'
-            ? w.endMs / 1000
-            : (typeof w.end === 'number' ? (w.end > 1000 && durationSec < 600 ? w.end / 1000 : w.end) : startSec);
-          return {
-            word: w.word || '',
-            start: Math.max(0, startSec),
-            end: Math.max(0, endSec),
-          };
-        }),
+        words: rawWords.map((w) => ({
+          word: w.word,
+          start: Math.max(0, shouldRebase ? w.start - clipStartSec : w.start),
+          end: Math.max(0, shouldRebase ? w.end - clipStartSec : w.end),
+        })),
         initialHookScore: c.hook ?? 0.75,
       });
+
+      const retentionRiskFlags: string[] = [];
+      if (retention.hookDropoff3sPct < 60) {
+        retentionRiskFlags.push('HIGH_3S_DROPOFF');
+      }
+      if (retention.viralityIndex < 50) {
+        retentionRiskFlags.push('LOW_VIRALITY');
+      }
+      if (retention.criticalDropoffTimestamps.length >= 2) {
+        retentionRiskFlags.push('CRITICAL_DROPOFFS');
+      }
+
+      const selectionRationale = retentionRiskFlags.length > 0
+        ? `Ranked ${sc.compositeScore.toFixed(3)} with retention risks: ${retentionRiskFlags.join(', ')}`
+        : `Ranked ${sc.compositeScore.toFixed(3)} (virality ${retention.viralityIndex}, 3s retention ${retention.hookDropoff3sPct}%)`;
 
       return {
         candidateId: c.candidateId,
@@ -69,6 +102,8 @@ export class ClipRankingEngine {
         rankingScore: sc.compositeScore,
         viralityIndex: retention.viralityIndex,
         hookDropoff3sPct: retention.hookDropoff3sPct,
+        retentionRiskFlags,
+        selectionRationale,
       };
     });
 
@@ -82,23 +117,31 @@ export class ClipRankingEngine {
   private static calculateCompositeScore(e: AuditableEvaluation, profile: RankingProfile): number {
     const c = e.candidate;
     const w = profile.weights;
-    
-    // Fallbacks if specific agents didn't provide specific fields: map them logically from available candidate data
-    const infoDensity = (c as any).informationDensity ?? 0.8;
-    const platformFit = (c as any).platformFit ?? 0.7;
-    const novelty = (c as any).novelty ?? 0.6;
 
-    return (
-      (c.hook * w.hook) +
-      (c.storyCompleteness * w.story) +
-      (c.emotion * w.emotion) +
-      (c.visualInterest * w.visualInterest) +
-      (infoDensity * w.informationDensity) +
-      (c.topic * w.topicRelevance) +
-      (c.speakerContext * w.speakerQuality) +
-      (platformFit * w.platformFit) +
-      (novelty * w.novelty)
-    );
+    // Re-normalize weights across only the signals that are actually present
+    // instead of injecting hardcoded fallback scores.
+    const signals: Array<[unknown, number]> = [
+      [c.hook, w.hook],
+      [c.storyCompleteness, w.story],
+      [c.emotion, w.emotion],
+      [c.visualInterest, w.visualInterest],
+      [c.informationDensity, w.informationDensity],
+      [c.topic, w.topicRelevance],
+      [c.speakerContext, w.speakerQuality],
+      [c.platformFit, w.platformFit],
+      [c.novelty, w.novelty],
+    ];
+
+    let weightedSum = 0;
+    let totalWeight = 0;
+    for (const [value, weight] of signals) {
+      if (typeof value === 'number' && Number.isFinite(value) && weight > 0) {
+        weightedSum += value * weight;
+        totalWeight += weight;
+      }
+    }
+
+    return totalWeight > 0 ? weightedSum / totalWeight : 0;
   }
 
   private static compareDeterministic(a: ScoredCandidate, b: ScoredCandidate): number {
@@ -126,16 +169,16 @@ export class ClipRankingEngine {
     return intersection / union;
   }
 
-  private static extractTokenSet(candidate: any): Set<string> {
+  private static extractTokenSet(candidate: ClipCandidate): Set<string> {
     const words = Array.isArray(candidate?.words) ? candidate.words : [];
     const tokens = new Set<string>();
     for (const w of words) {
-      const clean = String(w?.word || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const clean = String(w?.word || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
       if (clean.length >= 2) tokens.add(clean);
     }
     if (tokens.size === 0 && typeof candidate?.text === 'string') {
       for (const raw of candidate.text.split(/\s+/)) {
-        const clean = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const clean = raw.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
         if (clean.length >= 2) tokens.add(clean);
       }
     }
@@ -208,7 +251,7 @@ export class ClipRankingEngine {
         const mmrScore = cand.compositeScore * (1.0 - maxPenaltyFactor);
         const candidateWithMmr: ScoredCandidate = {
           ...cand,
-          compositeScore: mmrScore,
+          mmrScore,
         };
 
         if (

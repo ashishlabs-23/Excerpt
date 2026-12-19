@@ -32,4 +32,67 @@ describe('AudioPeakDetector (PeakCut Highlight Model)', () => {
     const peaks = detector.detectPeaks(flatTimeline, 30);
     expect(peaks.length).toBe(1); // fallback top window
   });
+
+  it('uses robust Median+MAD statistics and supports speechOnsetsSec / adaptiveLeadIn', () => {
+    const timeline = Array.from({ length: 40 }, (_, i) => ({
+      second: i,
+      energy: i === 20 ? 1.0 : i === 30 ? 0.65 : i === 14 ? 0.1 : 0.22,
+    }));
+
+    const onsetPeaks = detector.detectPeaks(timeline, 40, {
+      targetDurationSec: 15,
+      minDurationSec: 10,
+      maxDurationSec: 20,
+      energyThreshold: 0.5,
+      speechOnsetsSec: [16.5],
+    });
+    expect(onsetPeaks.length).toBeGreaterThanOrEqual(1);
+    expect(onsetPeaks[0].peakSec).toBe(20);
+    expect(onsetPeaks[0].startSec).toBe(16.5);
+
+    const valleyPeaks = detector.detectPeaks(timeline, 40, {
+      targetDurationSec: 15,
+      minDurationSec: 10,
+      maxDurationSec: 20,
+      energyThreshold: 0.5,
+      adaptiveLeadIn: true,
+    });
+    expect(valleyPeaks.length).toBeGreaterThanOrEqual(1);
+    expect(valleyPeaks[0].startSec).toBe(14);
+  });
+
+  it('filters non-finite points and sorts unsorted timelines before crest detection', () => {
+    const messyTimeline = [
+      { second: 30, energy: 0.2 },
+      { second: 20, energy: 0.96 },
+      { second: NaN, energy: 0.99 },
+      { second: 15, energy: Infinity },
+      { second: 10, energy: NaN },
+      { second: 0, energy: 0.1 },
+      { second: 25, energy: 0.25 },
+      { second: 19, energy: 0.3 },
+      { second: 21, energy: 0.35 },
+    ];
+
+    const peaks = detector.detectPeaks(messyTimeline, 40, {
+      targetDurationSec: 15,
+      minDurationSec: 10,
+      maxDurationSec: 20,
+      energyThreshold: 0.6,
+    });
+    expect(peaks.length).toBeGreaterThanOrEqual(1);
+    expect(peaks[0].peakSec).toBe(20);
+    expect(Number.isFinite(peaks[0].score)).toBe(true);
+
+    // All non-finite input should return []
+    expect(
+      detector.detectPeaks(
+        [
+          { second: 1, energy: NaN },
+          { second: 2, energy: Infinity },
+        ],
+        10
+      )
+    ).toEqual([]);
+  });
 });

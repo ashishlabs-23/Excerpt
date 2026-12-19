@@ -102,4 +102,46 @@ describe('CandidateClusterer', () => {
     const result = clusterer.clusterCandidates(candidates);
     expect(result).toHaveLength(2);
   });
+
+  it('handles Unicode summaries, zero-duration candidates, and undefined emotions without false merges', () => {
+    const candidates: RawClipCandidate[] = [
+      {
+        start_time: 10,
+        end_time: 10, // zero duration guard
+        hook: 'Zero dur',
+        payoff: 'None',
+        emotion: undefined as any,
+        curiosity_gap: '',
+        visual_importance: 0.5,
+        confidence: 0.4,
+        summary: 'पहला विषय भारत तकनीक और विकास',
+      },
+      {
+        start_time: 10,
+        end_time: 40,
+        hook: 'Hindi hook 1',
+        payoff: 'Payoff 1',
+        emotion: undefined as any,
+        curiosity_gap: '',
+        visual_importance: 0.7,
+        confidence: 0.9,
+        summary: 'स्टार्टअप संस्थापक राजस्व और टीम निर्माण रणनीति',
+      },
+      {
+        start_time: 32,
+        end_time: 62, // moderate overlap (8s/30s = 0.267) + high Hindi Jaccard
+        hook: 'Hindi hook 2',
+        payoff: 'Payoff 2',
+        emotion: undefined as any,
+        curiosity_gap: '',
+        visual_importance: 0.6,
+        confidence: 0.7,
+        summary: 'स्टार्टअप संस्थापक राजस्व और टीम निर्माण रणनीति विस्तार',
+      },
+    ];
+
+    const result = clusterer.clusterCandidates(candidates);
+    expect(result).toHaveLength(2);
+    expect(result[0].confidence).toBe(0.9);
+  });
 });

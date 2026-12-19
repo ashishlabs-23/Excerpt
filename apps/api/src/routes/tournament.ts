@@ -39,13 +39,14 @@ router.post('/log', requireUserJWT, async (req: Request, res: Response) => {
     });
 
     if (error) {
-      console.warn('[TournamentRoute]: DB Warning (mock/local fallback active):', error.message);
+      console.error('[TournamentRoute]: DB insert failed:', error.message);
+      return res.status(503).json({ error: 'Failed to persist tournament result.' });
     }
 
     return res.status(201).json({ message: 'Tournament result logged successfully.' });
   } catch (error: any) {
-    console.warn(`[TournamentRoute]: Recorded in local memory (DB offline):`, error.message);
-    return res.status(201).json({ message: 'Tournament result logged locally.' });
+    console.error('[TournamentRoute]: Database error:', error.message);
+    return res.status(503).json({ error: 'Failed to persist tournament result.' });
   }
 });
 

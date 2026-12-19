@@ -42,6 +42,9 @@ export interface ClipCandidate {
   emotion: number;
   visualInterest: number;
   topic: number;
+  informationDensity?: number;
+  platformFit?: number;
+  novelty?: number;
   
   confidence: number;
   evidence: string[]; // text/transcript fragments used as evidence

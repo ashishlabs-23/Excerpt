@@ -33,6 +33,8 @@ export interface RenderJob {
   rankingScore: number;
   viralityIndex?: number;
   hookDropoff3sPct?: number;
+  retentionRiskFlags?: string[];
+  selectionRationale?: string;
 }
 
 export interface RankingPlan {

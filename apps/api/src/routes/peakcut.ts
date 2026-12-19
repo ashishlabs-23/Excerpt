@@ -85,7 +85,7 @@ router.get('/presets', (req: Request, res: Response) => {
  * POST /api/peakcut/detect-peaks
  * Analyzes audio energy timeline to detect loudness spikes (PeakCut highlight detection).
  */
-router.post('/detect-peaks', (req: Request, res: Response) => {
+router.post('/detect-peaks', requireUserJWT, (req: Request, res: Response) => {
   const { timeline, totalDurationSec, options } = req.body;
 
   if (!Array.isArray(timeline) || typeof totalDurationSec !== 'number') {

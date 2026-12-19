@@ -68,7 +68,7 @@ interface EditorSidebarProps {
   thumbnailTitle: string;
   onChangeThumbnailTitle: (title: string) => void;
   readinessScore: number;
-  socialPreviewMode: 'tiktok' | 'youtube' | 'instagram';
+  socialPreviewMode: 'tiktok' | 'youtube' | 'instagram' | 'none';
   onChangeSocialPreviewMode: (mode: 'tiktok' | 'youtube' | 'instagram') => void;
   aspectRatio?: ExportOptions['aspectRatio'];
   onChangeAspectRatio?: (aspect: ExportOptions['aspectRatio']) => void;

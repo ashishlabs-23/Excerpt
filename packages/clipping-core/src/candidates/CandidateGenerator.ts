@@ -27,13 +27,15 @@ export class CandidateGenerator {
         seg.totalScore >= relaxedThreshold
       );
 
-      // If still 0, relax duration bounds by 20%
+      // If still 0, relax duration bounds by 20% while keeping a minimum score floor
       if (viable.length === 0) {
         const relaxedMin = Math.max(5000, constraints.minDurationMs * 0.8);
         const relaxedMax = constraints.maxDurationMs * 1.25;
+        const relaxedFloor = Math.max(0.1, relaxedThreshold * 0.5);
         viable = segments.filter(seg => 
           seg.durationMs >= relaxedMin &&
-          seg.durationMs <= relaxedMax
+          seg.durationMs <= relaxedMax &&
+          seg.totalScore >= relaxedFloor
         );
       }
     }
@@ -118,8 +120,9 @@ export class CandidateGenerator {
   }> {
     if (!words || words.length === 0) return [];
 
-    const maxTime = words[words.length - 1].end;
-    const totalSpan = Math.max(1.0, maxTime - words[0].start);
+    const sortedWords = [...words].sort((a, b) => a.start - b.start);
+    const maxTime = sortedWords[sortedWords.length - 1].end;
+    const totalSpan = Math.max(1.0, maxTime - sortedWords[0].start);
     const windowDur = Math.min(options.windowDurationSec ?? 30.0, totalSpan);
     const step = options.stepSec ?? 5.0;
     const minWords = options.minWordsPerWindow ?? 15;
@@ -127,25 +130,35 @@ export class CandidateGenerator {
 
     // Calculate active speech duration (excluding dead-air gaps > 1.5s)
     let activeSpeechDuration = 0;
-    for (let i = 0; i < words.length; i++) {
-      const w = words[i];
+    for (let i = 0; i < sortedWords.length; i++) {
+      const w = sortedWords[i];
       const wordDur = Math.max(0.05, w.end - w.start);
       activeSpeechDuration += wordDur;
       if (i > 0) {
-        const gap = w.start - words[i - 1].end;
+        const gap = w.start - sortedWords[i - 1].end;
         if (gap > 0 && gap <= 1.5) {
           activeSpeechDuration += gap;
         }
       }
     }
     const safeActiveDuration = Math.max(1, activeSpeechDuration);
-    const baselineWpm = (words.length / safeActiveDuration) * 60;
+    const baselineWpm = (sortedWords.length / safeActiveDuration) * 60;
 
     const hookKeywords = new Set([
       'why', 'how', 'secret', 'never', 'always', 'mistake', 'truth', 'look',
       'listen', 'stop', 'reason', 'crazy', 'insane', 'proven', 'shocking',
-      'imagine', 'nobody', 'everyone', 'biggest', 'worst', 'best', 'watch'
+      'imagine', 'nobody', 'everyone', 'biggest', 'worst', 'best', 'watch',
+      // Contrast & curiosity triggers
+      'but', 'however', 'instead', 'except', 'wrong', 'myth',
+      'wait', 'warning', 'unbelievable', 'changed', 'discovered'
     ]);
+
+    const boilerplatePhrases = [
+      'subscribe', 'sponsored by', 'brought to you by', 'promo code', 'use code',
+      'link in bio', 'link in description', 'description below', 'thanks for watching',
+      'welcome back', 'hit the bell', 'like and subscribe', 'check out our sponsor',
+      'discount code', 'merch', 'patreon'
+    ];
 
     const results: Array<{
       startSec: number;
@@ -158,11 +171,11 @@ export class CandidateGenerator {
       saliencyScore: number;
     }> = [];
 
-    for (let t = words[0].start; t + windowDur <= maxTime + step; t += step) {
+    for (let t = sortedWords[0].start; t + windowDur <= maxTime + step; t += step) {
       const windowStart = t;
       const windowEnd = t + windowDur;
 
-      const windowWords = words.filter(w => w.end > windowStart && w.start < windowEnd);
+      const windowWords = sortedWords.filter(w => w.end > windowStart && w.start < windowEnd);
       if (windowWords.length < minWords) continue;
 
       const actualDuration = Math.max(1, windowWords[windowWords.length - 1].end - windowWords[0].start);
@@ -172,16 +185,30 @@ export class CandidateGenerator {
       const surgeRatio = baselineWpm > 0 ? (wpm - baselineWpm) / baselineWpm : 0;
       const prosodicSurgeScore = Math.min(1.0, Math.max(0.0, surgeRatio * 1.5 + 0.3));
 
-      // Hook keyword triggers in opening clause
+      // Hook keyword, question, and numeric-claim triggers in opening clause
       let hookKeywordCount = 0;
-      const openingWords = windowWords.slice(0, 10);
+      let questionBonus = 0;
+      let numericClaimBonus = 0;
+      const openingWords = windowWords.slice(0, 12);
       for (const w of openingWords) {
-        const clean = (w.word || '').toLowerCase().replace(/[^a-z]/g, '');
+        const raw = w.word || '';
+        const clean = raw.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
         if (hookKeywords.has(clean)) {
           hookKeywordCount++;
         }
+        if (raw.includes('?')) {
+          questionBonus = 0.25;
+        }
+        if (/\d/.test(raw) || raw.includes('%') || raw.includes('$')) {
+          numericClaimBonus = 0.20;
+        }
       }
-      const hookKeywordScore = Math.min(1.0, hookKeywordCount * 0.35);
+      const hookKeywordScore = Math.min(1.0, hookKeywordCount * 0.30 + questionBonus + numericClaimBonus);
+
+      // Boilerplate penalty for intro/outro/sponsor segments (word-boundary safe)
+      const normalizedWindowText = ` ${windowWords.map(w => (w.word || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()).filter(Boolean).join(' ')} `;
+      const hasBoilerplate = boilerplatePhrases.some(phrase => normalizedWindowText.includes(` ${phrase} `));
+      const boilerplatePenalty = hasBoilerplate ? 0.35 : 0;
 
       // Acoustic energy peak cross-correlation (PeakCut Multi-Modal Fusion)
       let maxPeakInWindow = 0;
@@ -195,13 +222,13 @@ export class CandidateGenerator {
       // Density score
       const densityScore = Math.min(1.0, windowWords.length / 80);
 
-      // Saliency composite (40% prosodic surge, 30% hook keywords, 20% audio peak energy, 10% density)
-      const saliencyScore = Number((
+      // Saliency composite (40% prosodic surge, 30% hook triggers, 20% audio peak energy, 10% density) minus boilerplate penalty
+      const saliencyScore = Number(Math.max(0, (
         prosodicSurgeScore * 0.40 +
         hookKeywordScore * 0.30 +
         audioPeakBoost * 0.20 +
         densityScore * 0.10
-      ).toFixed(3));
+      ) - boilerplatePenalty).toFixed(3));
 
       results.push({
         startSec: Number(windowStart.toFixed(2)),
@@ -220,7 +247,7 @@ export class CandidateGenerator {
   }
 
   /**
-   * Calculates the temporal overlap percentage of segment A relative to its own duration.
+   * Calculates symmetric temporal IoU overlap between segments A and B.
    */
   private static calculateOverlapPercentage(a: ScoredSegment, b: ScoredSegment): number {
     const overlapStart = Math.max(a.startMs, b.startMs);
@@ -229,6 +256,10 @@ export class CandidateGenerator {
     if (overlapStart >= overlapEnd) return 0.0;
     
     const overlapDuration = overlapEnd - overlapStart;
-    return overlapDuration / a.durationMs;
+    const aDur = Math.max(0, a.durationMs > 0 ? a.durationMs : a.endMs - a.startMs);
+    const bDur = Math.max(0, b.durationMs > 0 ? b.durationMs : b.endMs - b.startMs);
+    const union = aDur + bDur - overlapDuration;
+    if (union <= 0) return 0.0;
+    return overlapDuration / union;
   }
 }

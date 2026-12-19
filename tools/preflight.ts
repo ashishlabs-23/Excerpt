@@ -2,12 +2,12 @@ import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 import { exec } from 'child_process';
-import { DatabaseService } from '../src/services/supabaseService';
-import { getBinaryPath } from '../src/services/videoProcessor';
+import { DatabaseService } from '../apps/api/src/services/supabaseService';
+import { getBinaryPath } from '../apps/api/src/services/videoProcessor';
 
 const envPaths = [
   path.join(process.cwd(), '.env'),
-  path.join(process.cwd(), '../../.env'),
+  path.resolve(__dirname, '../.env'),
 ];
 const foundEnv = envPaths.find(p => fs.existsSync(p));
 if (foundEnv) {

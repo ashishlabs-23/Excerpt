@@ -24,8 +24,10 @@ export interface AudioPeakOptions {
   targetDurationSec?: number;
   minDurationSec?: number;
   maxDurationSec?: number;
-  energyThreshold?: number; // default: 0.65
+  energyThreshold?: number; // default: 0.60
   prePeakLeadSec?: number;  // lead-in context before peak (default: 4.0s)
+  adaptiveLeadIn?: boolean; // when true, snap start to preceding energy valley instead of fixed lead-in
+  speechOnsetsSec?: number[]; // optional speech onset timestamps for cleaner lead-in snapping
 }
 
 export class AudioPeakDetector {
@@ -47,20 +49,43 @@ export class AudioPeakDetector {
     const leadSec = options.prePeakLeadSec ?? 4.0;
     const threshold = options.energyThreshold ?? 0.60;
 
-    // Normalize timeline items so either 'second' or 'timestamp' is supported
-    const normalized = timeline.map((p, idx) => ({
-      second: Number(p.second ?? p.timestamp ?? idx),
-      energy: Number(p.energy ?? 0)
-    }));
+    // Normalize timeline items so either 'second' or 'timestamp' is supported,
+    // drop non-finite points, and sort ascending by timestamp before crest detection.
+    const normalized = timeline
+      .map((p, idx) => ({
+        second: Number(p.second ?? p.timestamp ?? idx),
+        energy: Number(p.energy ?? 0),
+      }))
+      .filter(p => Number.isFinite(p.second) && Number.isFinite(p.energy))
+      .sort((a, b) => a.second - b.second);
 
-    // 1. Calculate statistics (mean & standard deviation)
+    if (normalized.length === 0) {
+      return [];
+    }
+
+    // 1. Robust statistics: Median + MAD (Median Absolute Deviation) z-score
+    // Resistant to extreme outliers (screams, clapping, clipping) that skew mean/stdDev.
     const energies = normalized.map(p => p.energy);
+    const computeMedian = (values: number[]): number => {
+      if (values.length === 0) return 0;
+      const sorted = [...values].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+    };
+
+    const median = computeMedian(energies);
+    const absDevs = energies.map(e => Math.abs(e - median));
+    const mad = computeMedian(absDevs);
     const mean = energies.reduce((a, b) => a + b, 0) / energies.length;
     const variance = energies.reduce((sum, val) => sum + Math.pow(val - mean, 2), 0) / energies.length;
     const stdDev = Math.sqrt(variance);
 
-    // Dynamic peak cutoff: either absolute threshold or mean + 1.25 * stdDev
-    const peakCutoff = Math.max(threshold, mean + 1.25 * stdDev);
+    // Consistency factor 1.4826 converts MAD to an unbiased sigma estimator for Gaussian data.
+    // Fall back to stdDev when MAD is 0 (e.g., flat baseline with a few sparse spikes).
+    const robustSigma = mad > 0 ? 1.4826 * mad : stdDev;
+
+    // Dynamic peak cutoff: either absolute threshold or median + 1.25 * robustSigma
+    const peakCutoff = Math.max(threshold, median + 1.25 * robustSigma);
 
     // 2. Identify local maxima above the cutoff
     const rawPeaks: { second: number; energy: number; prominence: number }[] = [];
@@ -71,7 +96,7 @@ export class AudioPeakDetector {
         const next = i < normalized.length - 1 ? normalized[i + 1].energy : 0;
         // Check if local crest
         if (curr.energy >= prev && curr.energy >= next) {
-          const prominence = curr.energy - mean;
+          const prominence = curr.energy - median;
           rawPeaks.push({ second: curr.second, energy: curr.energy, prominence });
         }
       }
@@ -82,7 +107,7 @@ export class AudioPeakDetector {
       const sortedByEnergy = [...normalized].sort((a, b) => b.energy - a.energy);
       if (sortedByEnergy.length > 0) {
         const top = sortedByEnergy[0];
-        rawPeaks.push({ second: top.second, energy: top.energy, prominence: top.energy - mean });
+        rawPeaks.push({ second: top.second, energy: top.energy, prominence: top.energy - median });
       }
     }
 
@@ -91,9 +116,43 @@ export class AudioPeakDetector {
     // Sort peaks descending by prominence
     rawPeaks.sort((a, b) => b.prominence - a.prominence);
 
+    const resolveStartSec = (peakSec: number): number => {
+      const defaultStart = Math.max(0, peakSec - leadSec);
+      const searchFloor = Math.max(0, peakSec - Math.max(leadSec * 2, 6.0));
+      const searchCeil = Math.max(searchFloor, peakSec - 0.5);
+
+      if (options.speechOnsetsSec && options.speechOnsetsSec.length > 0) {
+        const eligibleOnsets = options.speechOnsetsSec.filter(
+          t => t >= searchFloor && t <= searchCeil
+        );
+        if (eligibleOnsets.length > 0) {
+          return eligibleOnsets.reduce((best, curr) =>
+            Math.abs(curr - defaultStart) < Math.abs(best - defaultStart) ? curr : best
+          );
+        }
+      }
+
+      if (options.adaptiveLeadIn) {
+        const valleyFloor = median + 0.25 * robustSigma;
+        let bestValley: { second: number; energy: number } | null = null;
+        for (const p of normalized) {
+          if (p.second >= searchFloor && p.second <= searchCeil) {
+            if (!bestValley || p.energy < bestValley.energy) {
+              bestValley = p;
+            }
+          }
+        }
+        if (bestValley && bestValley.energy <= valleyFloor) {
+          return Math.max(0, bestValley.second);
+        }
+      }
+
+      return defaultStart;
+    };
+
     for (const peak of rawPeaks) {
-      // Center or place lead context before the peak
-      let start = Math.max(0, peak.second - leadSec);
+      // Adaptive speech-onset/valley lead-in when requested, else fixed leadSec
+      let start = resolveStartSec(peak.second);
       let end = Math.min(totalDurationSec, start + targetDur);
 
       // Adjust if clamped at end
@@ -109,7 +168,8 @@ export class AudioPeakDetector {
       });
 
       if (!isOverlap) {
-        const normalizedScore = Math.min(100, Math.max(40, Math.round(50 + (peak.prominence / (stdDev || 0.1)) * 18)));
+        const scale = robustSigma || stdDev || 0.1;
+        const normalizedScore = Math.min(100, Math.max(40, Math.round(50 + (peak.prominence / scale) * 18)));
         candidates.push({
           startSec: Number(start.toFixed(2)),
           endSec: Number(end.toFixed(2)),

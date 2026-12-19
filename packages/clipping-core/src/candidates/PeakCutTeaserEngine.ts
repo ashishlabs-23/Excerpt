@@ -55,7 +55,13 @@ export interface TeaserCompositionPlan {
     loudnessSpikeCount: number;
   };
   saliencyBoost: number;
+  spoilerRisk?: 'LOW' | 'MEDIUM' | 'HIGH';
   editorialRationale: string;
+}
+
+export interface TeaserPlanOptions {
+  /** When true, avoids repeating the exact teaser slice inside the narrative body. */
+  avoidClimaxRepeat?: boolean;
 }
 
 export class PeakCutTeaserEngine {
@@ -66,7 +72,9 @@ export class PeakCutTeaserEngine {
     'why', 'how', 'secret', 'never', 'always', 'mistake', 'truth', 'look',
     'listen', 'stop', 'reason', 'crazy', 'insane', 'proven', 'shocking',
     'imagine', 'nobody', 'everyone', 'biggest', 'worst', 'best', 'watch',
-    'wait', 'unbelievable', 'warning', 'danger'
+    'wait', 'unbelievable', 'warning', 'danger',
+    // Contrast / myth-busting triggers
+    'but', 'however', 'actually', 'instead', 'except', 'wrong', 'myth', 'opposite'
   ]);
 
   /**
@@ -137,7 +145,8 @@ export class PeakCutTeaserEngine {
   public static buildTeaserPlan(
     candidate: CandidateRegion,
     words: WordToken[],
-    loudnessPoints: MomentaryLoudnessPoint[]
+    loudnessPoints: MomentaryLoudnessPoint[],
+    options: TeaserPlanOptions = {}
   ): TeaserCompositionPlan {
     const originalDur = candidate.endSec - candidate.startSec;
 
@@ -183,20 +192,55 @@ export class PeakCutTeaserEngine {
       }
     }
 
-    // Fallback: If no loudness spike, scan for strong verbal exclamation or curiosity punch
+    // Fallback: If no loudness spike, score & rank ALL verbal hook candidate slices
+    // using keywords, questions, contrast markers, numeric claims, and prosodic WPM surge.
     if (!bestTeaser && clipWords.length > 15) {
       const lateWords = clipWords.filter(w => w.start >= climaxZoneStart);
+      const clipSpan = Math.max(1, clipWords[clipWords.length - 1].end - clipWords[0].start);
+      const baselineWpm = (clipWords.length / clipSpan) * 60;
+
       for (let i = 0; i < lateWords.length - 5; i++) {
         const slice = lateWords.slice(i, i + 6);
-        const hasHook = slice.some(w => this.HOOK_KEYWORDS.has(w.word.toLowerCase().replace(/[^a-z]/g, '')));
         const dur = slice[slice.length - 1].end - slice[0].start;
-        if (hasHook && dur >= 1.8 && dur <= 3.2) {
+        if (dur < 1.8 || dur > 3.2) continue;
+
+        let hookHits = 0;
+        let hasQuestion = false;
+        let hasNumericClaim = false;
+        let hasExclamation = false;
+
+        for (const w of slice) {
+          const raw = w.word || '';
+          const clean = raw.toLowerCase().replace(/[^a-z]/g, '');
+          if (this.HOOK_KEYWORDS.has(clean)) hookHits++;
+          if (raw.includes('?')) hasQuestion = true;
+          if (raw.includes('!')) hasExclamation = true;
+          if (/\d/.test(raw) || raw.includes('%') || raw.includes('$')) hasNumericClaim = true;
+        }
+
+        const sliceWpm = (slice.length / dur) * 60;
+        const wpmSurge = baselineWpm > 0 ? Math.max(0, (sliceWpm - baselineWpm) / baselineWpm) : 0;
+
+        if (hookHits === 0 && !hasQuestion && !hasNumericClaim && !hasExclamation && wpmSurge < 0.25) {
+          continue;
+        }
+
+        const sliceScore = Math.min(
+          0.95,
+          Math.min(0.45, hookHits * 0.25) +
+            (hasQuestion ? 0.25 : 0) +
+            (hasNumericClaim ? 0.20 : 0) +
+            (hasExclamation ? 0.15 : 0) +
+            Math.min(0.20, wpmSurge * 0.35) +
+            0.20
+        );
+
+        if (!bestTeaser || sliceScore > bestTeaser.score) {
           bestTeaser = {
             startSec: slice[0].start,
             endSec: slice[slice.length - 1].end,
-            score: 0.75,
+            score: Number(sliceScore.toFixed(3)),
           };
-          break;
         }
       }
     }
@@ -227,17 +271,20 @@ export class PeakCutTeaserEngine {
           loudnessSpikeCount: spikes.length,
         },
         saliencyBoost: 0,
+        spoilerRisk: 'LOW',
         editorialRationale: 'Linear narrative progression (no secondary climax identified for cold-open hook)',
       };
     }
 
+    // Assess spoiler risk based on relative position of the teased moment inside the clip
+    const relativeTeaserPos = originalDur > 0 ? (bestTeaser.startSec - candidate.startSec) / originalDur : 0;
+    const spoilerRisk: 'LOW' | 'MEDIUM' | 'HIGH' =
+      relativeTeaserPos >= 0.75 ? 'HIGH' : relativeTeaserPos >= 0.55 ? 'MEDIUM' : 'LOW';
+
     // Assemble Re-Sequenced Timeline:
     // [0.0s - TeaserDur]: Teaser Hook
-    // [TeaserDur - Total]: Narrative Setup through Payoff
+    // [TeaserDur - Total]: Narrative Setup (optionally skipping the repeated climax slice)
     const teaserDur = Number((bestTeaser.endSec - bestTeaser.startSec).toFixed(2));
-    const setupDur = Number(originalDur.toFixed(2));
-    const totalDuration = Number((teaserDur + setupDur).toFixed(2));
-
     const resequencedSegments: TeaserSegment[] = [
       {
         sourceStartSec: bestTeaser.startSec,
@@ -250,18 +297,57 @@ export class PeakCutTeaserEngine {
         audioFadeOutMs: 50,
         transitionType: 'AUDIO_CROSSFADE',
       },
-      {
+    ];
+
+    let cursor = teaserDur;
+    if (options.avoidClimaxRepeat) {
+      const preDur = Number(Math.max(0, bestTeaser.startSec - candidate.startSec).toFixed(2));
+      if (preDur >= 1.0) {
+        resequencedSegments.push({
+          sourceStartSec: candidate.startSec,
+          sourceEndSec: bestTeaser.startSec,
+          durationSec: preDur,
+          timelineStartSec: cursor,
+          timelineEndSec: Number((cursor + preDur).toFixed(2)),
+          role: 'NARRATIVE_SETUP',
+          audioFadeInMs: 50,
+          audioFadeOutMs: 50,
+          transitionType: 'CUT',
+        });
+        cursor = Number((cursor + preDur).toFixed(2));
+      }
+      const postDur = Number(Math.max(0, candidate.endSec - bestTeaser.endSec).toFixed(2));
+      if (postDur >= 1.0) {
+        resequencedSegments.push({
+          sourceStartSec: bestTeaser.endSec,
+          sourceEndSec: candidate.endSec,
+          durationSec: postDur,
+          timelineStartSec: cursor,
+          timelineEndSec: Number((cursor + postDur).toFixed(2)),
+          role: 'CORE_PAYOFF',
+          audioFadeInMs: 50,
+          audioFadeOutMs: 50,
+          transitionType: 'AUDIO_CROSSFADE',
+        });
+        cursor = Number((cursor + postDur).toFixed(2));
+      }
+    } else {
+      const setupDur = Number(originalDur.toFixed(2));
+      resequencedSegments.push({
         sourceStartSec: candidate.startSec,
         sourceEndSec: candidate.endSec,
         durationSec: setupDur,
-        timelineStartSec: teaserDur,
-        timelineEndSec: totalDuration,
+        timelineStartSec: cursor,
+        timelineEndSec: Number((cursor + setupDur).toFixed(2)),
         role: 'NARRATIVE_SETUP',
         audioFadeInMs: 50,
         audioFadeOutMs: 50,
         transitionType: 'CUT',
-      },
-    ];
+      });
+      cursor = Number((cursor + setupDur).toFixed(2));
+    }
+
+    const totalDuration = cursor;
 
     return {
       candidateId: candidate.candidateId,
@@ -277,7 +363,8 @@ export class PeakCutTeaserEngine {
         loudnessSpikeCount: spikes.length,
       },
       saliencyBoost: Number((bestTeaser.score * 0.25).toFixed(3)),
-      editorialRationale: `Cold-Open Hook Spliced: ${teaserDur}s teaser extracted from climax (${bestTeaser.startSec.toFixed(1)}s - ${bestTeaser.endSec.toFixed(1)}s) to maximize 3s retention`,
+      spoilerRisk,
+      editorialRationale: `Cold-Open Hook Spliced: ${teaserDur}s teaser extracted from climax (${bestTeaser.startSec.toFixed(1)}s - ${bestTeaser.endSec.toFixed(1)}s) to maximize 3s retention (spoilerRisk: ${spoilerRisk})`,
     };
   }
 }

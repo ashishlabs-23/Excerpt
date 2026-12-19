@@ -9,6 +9,34 @@ import { withYtDlpCookies } from '../lib/cookieHelper';
 import { ProductionProcessRunner } from '../infrastructure/process';
 import { HARDWARE_ENCODER_CONFIGS } from '../config';
 
+function resolveDrawtextFontOption(): string {
+  const candidates = [
+    'C:/Windows/Fonts/arial.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+  ];
+  const found = candidates.find((p) => fs.existsSync(p));
+  if (!found) return '';
+  const escaped = found.replace(/\\/g, '/').replace(/:/g, '\\:');
+  return `:fontfile='${escaped}'`;
+}
+
+function parsePositiveEnvNumber(key: string, fallback: number): number {
+  const raw = process.env[key];
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function parsePositiveEnvInt(key: string, fallback: number): number {
+  const raw = process.env[key];
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.max(1, Math.floor(parsed)) : fallback;
+}
+
 const binaryPathCache = new Map<string, string>();
 
 function findBinaryUnder(rootDir: string, binaryName: string, maxDepth = 3): string | null {
@@ -1202,8 +1230,7 @@ export class VideoProcessor {
         // 3. Editorial Hook Card + Animated Progress Bar (bypassed in fit_headline which renders native ASS TopHeadline)
         if (hookText && hookText.length > 0 && framingMode !== 'fit_headline' && framingMode !== 'fit_letterbox') {
           const safeHook = hookText.replace(/'/g, '').replace(/:/g, ' - ');
-          const fontPath = 'C\\:/Windows/Fonts/arial.ttf';
-          const fontOption = fs.existsSync('C:/Windows/Fonts/arial.ttf') ? `:fontfile='${fontPath}'` : '';
+          const fontOption = resolveDrawtextFontOption();
           const dur = Math.max(0.1, totalDurationSec || effectiveDuration);
           const progressY = is169 ? 1065 : 1905;
           const progressW = targetW;
@@ -2150,9 +2177,9 @@ export class VideoProcessor {
     outputDir: string,
     options?: { fps?: number; maxFrames?: number; scaleWidth?: number }
   ): Promise<FrameRecord[]> {
-    const fps = options?.fps ?? 4;
-    const maxFrames = options?.maxFrames ?? 300;
-    const scaleWidth = options?.scaleWidth ?? 1280;
+    const fps = options?.fps ?? parsePositiveEnvNumber('EXCERPT_ANALYSIS_FPS', 4);
+    const maxFrames = options?.maxFrames ?? parsePositiveEnvInt('EXCERPT_ANALYSIS_MAX_FRAMES', 300);
+    const scaleWidth = options?.scaleWidth ?? parsePositiveEnvInt('EXCERPT_ANALYSIS_SCALE_WIDTH', 1280);
 
     // Strict ceiling calculation: if requested frames exceed maxFrames, adjust fps
     const effectiveFps = (duration > 0 && duration * fps > maxFrames)
@@ -2313,8 +2340,7 @@ export class VideoProcessor {
   ): Promise<string> {
     const bin = getBinaryPath('ffmpeg');
     const safeHook = hookText.replace(/'/g, '').replace(/:/g, ' - ');
-    const fontPath = 'C\\:/Windows/Fonts/arial.ttf';
-    const fontOption = fs.existsSync('C:/Windows/Fonts/arial.ttf') ? `:fontfile='${fontPath}'` : '';
+    const fontOption = resolveDrawtextFontOption();
 
     const dur = Math.max(0.1, totalDurationSec);
     const filterGraph =

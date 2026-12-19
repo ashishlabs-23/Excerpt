@@ -1,7 +1,6 @@
 import dotenv from 'dotenv';
 import express from 'express';
 import cors from 'cors';
-import bodyParser from 'body-parser';
 import compression from 'compression';
 import helmet from 'helmet';
 import path from 'path';
@@ -24,7 +23,7 @@ if (envPath) {
 
 installConsoleLogger();
 
-// No longer require YTDLP_COOKIES_B64 since we use Cobalt API for downloads
+// YTDLP_COOKIES_B64 is optional; when set, cookieHelper.ts decodes it for yt-dlp fallback downloads.
 
 import videoRoutes from './routes/video';
 import voiceoverRoutes from './routes/voiceover';
@@ -322,8 +321,8 @@ async function bootstrap() {
   app.use(helmet({ crossOriginResourcePolicy: false }));
   app.use(compression());
   app.use(cors({ origin: corsOrigin, exposedHeaders: ['Content-Disposition', 'Content-Length', 'Content-Type'] }));
-  app.use(bodyParser.json());
-  app.use(bodyParser.urlencoded({ extended: true }));
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: true }));
   app.use(requestLogger);
   const tempCandidates = [
     process.env.EXCERPT_TEMP_DIR,
@@ -413,8 +412,7 @@ async function bootstrap() {
       if (b2Configured) {
         storageStatus = 'connected';
       } else {
-        const tempDir = path.join(process.cwd(), 'temp');
-        storageStatus = fs.existsSync(tempDir) ? 'local_disk' : 'local_disk';
+        storageStatus = 'local_disk';
       }
     } catch {
       storageStatus = 'error';
@@ -477,7 +475,8 @@ async function bootstrap() {
         latestTelemetry: telemetry,
       });
     } catch (err: any) {
-      res.status(500).json({ status: 'error', error: err.message });
+      const msg = process.env.NODE_ENV === 'production' ? 'Internal server error' : (err?.message || 'Internal server error');
+      res.status(500).json({ status: 'error', error: msg });
     }
   });
 

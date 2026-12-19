@@ -10,11 +10,12 @@ export default function DiagnosticsPage() {
 
   const fetchDiagnostics = async () => {
     try {
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010';
       const [jobsRes, workersRes] = await Promise.all([
-        fetch('http://localhost:3001/api/diagnostics/jobs', {
+        fetch(`${apiBase}/api/diagnostics/jobs`, {
           headers: { 'x-admin-secret': adminSecret }
         }),
-        fetch('http://localhost:3001/api/diagnostics/workers', {
+        fetch(`${apiBase}/api/diagnostics/workers`, {
           headers: { 'x-admin-secret': adminSecret }
         })
       ]);

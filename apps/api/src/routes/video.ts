@@ -19,6 +19,7 @@ import {
   requireJobSubmissionAuth,
 } from '../middleware/security';
 import { requireUserJWT } from '../middleware/firebaseAuth';
+import { adminAuth } from '../middleware/adminAuth';
 import { denyUnlessOwner, getClipOwnerId } from '../middleware/ownership';
 import { buildPlayUrl, createPlayToken, verifyPlayToken } from '../lib/playToken';
 import { concurrentJobCap } from '../middleware/concurrentJobCap';
@@ -2004,28 +2005,35 @@ router.post('/jobs/:jobId/restart', requireUserJWT, async (req: Request, res: Re
  * @route   POST /api/video/admin/reset-workspace
  * @desc    Admin action: soft-archive all existing clips and offer reprocessing
  */
-router.post('/admin/reset-workspace', requireUserJWT, async (req: Request, res: Response) => {
+router.post('/admin/reset-workspace', adminAuth, async (req: Request, res: Response) => {
   const db = new DatabaseService();
-  const reprocess = req.body.reprocess === true;
+  const reprocess = req.body?.reprocess === true;
+  const targetUserId = req.user?.id || (typeof req.body?.userId === 'string' && req.body.userId.trim() ? req.body.userId.trim() : null);
+
+  if (!targetUserId) {
+    return res.status(400).json({ error: 'userId is required for admin workspace reset.' });
+  }
   
   try {
     // 1. Get all jobs for this user to filter user-specific clips
     const { data: jobs, error: jobsError } = await db.getSupabase()
       .from('jobs')
       .select('id')
-      .eq('user_id', req.user.id);
+      .eq('user_id', targetUserId);
       
     if (jobsError) throw jobsError;
     const jobIds = jobs?.map((j: any) => j.id) || [];
     
+    let deletedClipsCount = 0;
     if (jobIds.length > 0) {
       // Hard delete all clips since is_archived column doesn't exist
-      const { error: updateError } = await db.getSupabase()
+      const { error: updateError, count } = await db.getSupabase()
         .from('clips')
-        .delete()
+        .delete({ count: 'exact' })
         .in('job_id', jobIds);
         
       if (updateError) throw updateError;
+      deletedClipsCount = count ?? 0;
     }
 
     let reprocessedJobsCount = 0;
@@ -2065,12 +2073,13 @@ router.post('/admin/reset-workspace', requireUserJWT, async (req: Request, res: 
 
     return res.json({
       message: 'Workspace successfully reset.',
-      archivedClipsCount: jobIds.length,
+      archivedClipsCount: deletedClipsCount,
       reprocessedJobsCount
     });
   } catch (error: any) {
     console.error('[VideoRoute]: Failed to reset workspace:', error);
-    return res.status(500).json({ error: error.message || 'Internal server error' });
+    const msg = process.env.NODE_ENV === 'production' ? 'Internal server error' : (error.message || 'Internal server error');
+    return res.status(500).json({ error: msg });
   }
 });
 

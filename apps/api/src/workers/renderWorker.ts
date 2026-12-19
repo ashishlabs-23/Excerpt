@@ -76,6 +76,9 @@ export async function claimNextRenderJob() {
   return null;
 }
 
+import { computeRenderCacheKey, RenderCacheKeyInput } from '../services/render/renderCacheKey';
+export { computeRenderCacheKey, RenderCacheKeyInput };
+
 export async function processRenderJob(renderJob: any) {
   return withLogContext({ renderJobId: renderJob.id, jobId: renderJob.job_id }, async () => {
     console.log(`[RenderWorker]: Processing render job ${renderJob.id} for job ${renderJob.job_id}`);
@@ -144,8 +147,19 @@ export async function processRenderJob(renderJob: any) {
     
     // Check Render Cache (L5)
     const urlToHash = payload.videoUrl || videoPath;
-    const hashPayload = `${urlToHash}_${clipStart}_${clipEnd}_${JSON.stringify(cropPlan || {})}`;
-    const candidateHash = crypto.createHash('md5').update(hashPayload).digest('hex');
+    const captionStyle = payload?.captionPolicy?.style || payload?.caption_style || payload?.caption_preset || 'submagic';
+    const candidateHash = computeRenderCacheKey({
+      urlToHash,
+      clipStart,
+      clipEnd,
+      cropPlan,
+      aspectRatio: payload.aspectRatio,
+      framingMode: payload.framingMode,
+      captionStyle,
+      captionWords: clipWords,
+      generationMode,
+      hookText,
+    });
     
     const cachedRender = process.env.BYPASS_RENDER_CACHE === 'true' ? null : await db.getRenderCache(candidateHash);
     if (cachedRender && cachedRender.storage_path) {
@@ -681,7 +695,15 @@ export async function processRenderJob(renderJob: any) {
       await db.updateClipStatus(clipId, 'uploaded');
       await db.updateRenderJob(renderJob.id, { status: 'completed', clip_id: clipId });
       
-      // Save Render Metrics
+      // Save Render Metrics (keep table columns schema-safe)
+      const renderTelemetry = {
+        rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+        durationMs: cropMs + captionMs + uploadMs,
+        hwAccel: process.env.EXCERPT_HW_ACCEL || (process.env.NODE_ENV === 'production' ? 'cpu' : 'qsv'),
+        detectorBackend: payload?.cropPlan?.detector_backend || payload?.cropPlan?.detection_backend || null,
+        fallbackUsed: Boolean(payload?.cropPlan?.fallback_used),
+      };
+      console.log(`[RenderWorker]: Telemetry for clip ${clipId}: ${JSON.stringify(renderTelemetry)}`);
       await db.saveRenderMetrics({
         job_id: renderJob.job_id,
         clip_id: clipId,

@@ -830,11 +830,13 @@ Return only JSON.`;
   ): Promise<ClipSegment[]> {
     console.log(`[AIService]: Initiating ${intent.toUpperCase()} Protocol Decode for ${numClips} moments...`);
     
-    // Split request into batches of 2 clips to ensure 100% stability
+    // Keep storyteller sequential in batches of 2 (chains prevEndTime); batch other intents up to 6
+    // to cut LLM round-trips 2-3x (local NMS at line 1024 deduplicates overlaps).
+    const maxBatchSize = intent === 'storyteller' ? 2 : 6;
     const batches: number[] = [];
     let remaining = numClips;
     while (remaining > 0) {
-      const batchSize = Math.min(2, remaining);
+      const batchSize = Math.min(maxBatchSize, remaining);
       batches.push(batchSize);
       remaining -= batchSize;
     }

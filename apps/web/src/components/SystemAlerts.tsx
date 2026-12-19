@@ -49,8 +49,64 @@ function timeAgo(iso: string): string {
   return `${Math.floor(m / 60)}h ago`;
 }
 
+export async function executeAlertAction(
+  dbId: string | number,
+  action: "acknowledge" | "resolve",
+  options?: {
+    adminSecret?: string;
+    fetchFn?: (input: string, init?: RequestInit) => Promise<Response>;
+  }
+): Promise<{ ok: boolean; error?: string }> {
+  const fetchFn = options?.fetchFn ?? authFetch;
+  const headers: Record<string, string> = {};
+  const trimmedSecret = options?.adminSecret?.trim();
+  if (trimmedSecret) {
+    headers["x-admin-secret"] = trimmedSecret;
+  }
+  try {
+    const res = await fetchFn(`/api/system/alerts/${dbId}/${action}`, {
+      method: "POST",
+      headers,
+    });
+    if (!res.ok) {
+      let message = `Failed to ${action} alert (HTTP ${res.status})`;
+      try {
+        const body = await res.json();
+        if (body?.error) {
+          message =
+            res.status === 403
+              ? `Unauthorized (${res.status}): ${body.error}. Provide x-admin-secret to ${action} alerts.`
+              : body.error;
+        }
+      } catch {}
+      if (res.status === 403 && !message.includes("x-admin-secret")) {
+        message = `Unauthorized (403): Admin secret required to ${action} alerts.`;
+      }
+      return { ok: false, error: message };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || `Network error while trying to ${action} alert.`,
+    };
+  }
+}
+
 export function SystemAlerts() {
   const { data, loading, error, lastFetchedAt, refresh } = useAlerts();
+  const [actionError, setActionError] = React.useState<string | null>(null);
+  const [adminSecret, setAdminSecret] = React.useState<string>("");
+
+  const handleAlertAction = async (dbId: string | number, action: "acknowledge" | "resolve") => {
+    setActionError(null);
+    const result = await executeAlertAction(dbId, action, { adminSecret });
+    if (!result.ok) {
+      setActionError(result.error || `Failed to ${action} alert.`);
+      return;
+    }
+    refresh();
+  };
 
   const alerts = data?.alerts ?? [];
   const count = data?.count ?? 0;
@@ -189,24 +245,14 @@ export function SystemAlerts() {
                       <div className="flex items-center gap-2">
                         {!isAck && (
                           <button
-                            onClick={async () => {
-                              try {
-                                await authFetch(`/api/system/alerts/${alert.dbId}/acknowledge`, { method: "POST" });
-                                refresh();
-                              } catch {}
-                            }}
+                            onClick={() => handleAlertAction(alert.dbId, "acknowledge")}
                             className="text-[8px] font-bold text-white/40 hover:text-white transition-colors"
                           >
                             ACKNOWLEDGE
                           </button>
                         )}
                         <button
-                          onClick={async () => {
-                            try {
-                              await authFetch(`/api/system/alerts/${alert.dbId}/resolve`, { method: "POST" });
-                              refresh();
-                            } catch {}
-                          }}
+                          onClick={() => handleAlertAction(alert.dbId, "resolve")}
                           className="text-[8px] font-bold text-emerald-400 hover:text-emerald-300 transition-colors bg-emerald-500/10 px-2 py-1 rounded"
                         >
                           RESOLVE
@@ -219,6 +265,29 @@ export function SystemAlerts() {
             </div>
           )}
         </AnimatePresence>
+
+        {alerts.length > 0 && (
+          <div className="mt-3 flex items-center gap-2">
+            <label htmlFor="system-alerts-admin-secret" className="text-[9px] uppercase tracking-widest text-white/30 shrink-0">
+              Admin Secret (optional)
+            </label>
+            <input
+              id="system-alerts-admin-secret"
+              type="password"
+              value={adminSecret}
+              onChange={(e) => setAdminSecret(e.target.value)}
+              placeholder="x-admin-secret header"
+              autoComplete="off"
+              className="flex-1 max-w-xs bg-white/[0.03] border border-white/10 rounded-lg px-2.5 py-1 text-[11px] text-white/80 placeholder:text-white/20 focus:outline-none focus:border-white/30"
+            />
+          </div>
+        )}
+
+        {actionError && (
+          <p role="alert" className="text-rose-400 text-xs mt-2">
+            {actionError}
+          </p>
+        )}
 
         {error && (
           <p className="text-rose-400/50 text-xs mt-2">Alert feed unavailable: {error}</p>

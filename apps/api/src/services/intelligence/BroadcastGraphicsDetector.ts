@@ -13,6 +13,7 @@ export interface VisualFrameData {
   player_count: number;
   player_density: number;
   ocr_text: string;
+  fallback_used?: boolean;
 }
 
 export class BroadcastGraphicsDetector {
@@ -26,28 +27,26 @@ export class BroadcastGraphicsDetector {
       context.executionTimes['BroadcastGraphicsDetector'] = Date.now() - start;
       return frames;
     } catch (err) {
-      console.warn(`[BroadcastGraphicsDetector]: Python CV script error, using fallback simulated analysis:`, err);
-      // Fallback simulated list based on videoPath/filename cues
-      const duration = context.duration || 30;
+      console.warn(`[BroadcastGraphicsDetector]: Python CV script error; returning explicit neutral fallback (no synthetic filename cues):`, err);
+      const duration = Math.max(0, Math.ceil(context.duration || 0));
       const results: VisualFrameData[] = [];
-      const filename = videoPath.toLowerCase();
-      const isGraphic = filename.includes('graphic') || filename.includes('intro') || filename.includes('halftime') || filename.includes('lineup') || filename.includes('sponsor');
-      
       for (let sec = 0; sec < duration; sec++) {
         results.push({
           second: sec,
-          detected: isGraphic,
-          confidence: isGraphic ? 0.95 : 0.02,
-          graphic_type: isGraphic ? 'match_intro' : 'none',
-          text_density: isGraphic ? 0.55 : 0.05,
-          motion_score: isGraphic ? 0.02 : 0.85,
-          field_visible: !isGraphic,
-          field_confidence: isGraphic ? 0.1 : 0.95,
-          player_count: isGraphic ? 0 : 22,
-          player_density: isGraphic ? 0 : 0.8,
-          ocr_text: isGraphic ? 'MATCHDAY LINEUP HALF TIME' : ''
+          detected: false,
+          confidence: 0,
+          graphic_type: 'unknown',
+          text_density: 0,
+          motion_score: 0,
+          field_visible: false,
+          field_confidence: 0,
+          player_count: 0,
+          player_density: 0,
+          ocr_text: '',
+          fallback_used: true,
         });
       }
+      context.executionTimes['BroadcastGraphicsDetector'] = Date.now() - start;
       return results;
     }
   }

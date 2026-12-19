@@ -5,11 +5,11 @@ const nextConfig = {
   // Served via Firebase Hosting CDN (no server functions required)
   output: process.env.NODE_ENV === 'production' ? 'export' : undefined,
   env: {
-    NEXT_PUBLIC_SUPABASE_URL: "https://hrdpopibasomgvpwgikk.supabase.co",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY: "sb_publishable_PvTVKf8rmEPqYcTlrhzyBA_7Cq3Rk5w",
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL || (process.env.NODE_ENV === 'production' ? "https://excerpt-api.onrender.com" : "http://localhost:8010"),
   },
-  reactStrictMode: false,
+  reactStrictMode: true,
   productionBrowserSourceMaps: false,
   poweredByHeader: false,
   transpilePackages: ['framer-motion'],

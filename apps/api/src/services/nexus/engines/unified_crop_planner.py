@@ -326,9 +326,10 @@ class ScenePlanner:
 
         if len(active_tracks) >= 2:
             # Active Speaker Detection with 1.5s Hysteresis Lock (prevents erratic 4Hz camera switching)
+            # Invariant: lip motion (mar_activity * 3.5) heavily outweighs face area (area * 0.5)
             speaking_tracks = sorted(
                 active_tracks,
-                key=lambda t: (t['mar_activity'] * 2.0) + (t['area'] * 0.8) + (t['tracking_confidence'] * 0.2),
+                key=lambda t: (t['mar_activity'] * 3.5) + (t['area'] * 0.5) + (t['tracking_confidence'] * 0.2),
                 reverse=True
             )
             candidate = speaking_tracks[0]
@@ -646,11 +647,16 @@ def generate_crop_plan(frame_dir: Path, duration: float, output_path: Optional[P
             image = None
         if image is None:
             x, y = tracker_smooth.update(False, 0, 0)
-            points.append({
+            frames_data.append({
                 "index": idx,
                 "time": round((duration * idx) / total_frames, 3),
-                "x": round(x, 4), "y": round(y, 4),
-                "confidence": 0.0,
+                "layout": "single",
+                "regions": [{
+                    "slot": "single",
+                    "x": round(x, 4),
+                    "y": round(y, 4),
+                    "confidence": 0.0,
+                }],
             })
             content_types.append('mixed')
             continue
@@ -773,9 +779,12 @@ def generate_crop_plan(frame_dir: Path, duration: float, output_path: Optional[P
             if dominant_type in ('talking_head', 'mixed', 'presentation'):
                 layout_override = 'dual_split'
 
+    detector_backend = "mediapipe_solutions" if backend_name in ("face_mesh", "mediapipe") else "opencv_fallback"
+
     result = {
         "frames_data": frames_data,
         "detection_backend": backend_name,
+        "detector_backend": detector_backend,
         "content_type": layout_override if layout_override else dominant_type,
         "layout": layout_override if layout_override else "single",
         "speaker1_x": speaker1_x if speaker1_x is not None else 0.0,
@@ -904,6 +913,7 @@ def main():
             "count": len(legacy_points),
             "status": result["status"],
             "detection_backend": result["detection_backend"],
+            "detector_backend": result.get("detector_backend", "opencv_fallback"),
             "content_type": result.get("content_type", "mixed"),
             "content_type_breakdown": result.get("content_type_breakdown", {}),
             "recommended_zoom": result.get("recommended_zoom", 1.10),

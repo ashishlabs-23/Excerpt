@@ -567,13 +567,16 @@ export const fallbackClipService = {
 
     const step = normalizedSegments.length > 350 ? 3 : normalizedSegments.length > 180 ? 2 : 1;
     const candidates: CandidateWindow[] = [];
+    const windowSize = Math.max(30, safeDuration / 20);
+    const zoneBuffer = Math.max(10, windowSize * 0.25);
 
     for (let startIndex = 0; startIndex < normalizedSegments.length; startIndex += step) {
       const startSegment = normalizedSegments[startIndex];
       let bestCandidate: CandidateWindow | null = null;
 
       for (let endIndex = startIndex; endIndex < normalizedSegments.length; endIndex++) {
-        const duration = normalizedSegments[endIndex].end - startSegment.start;
+        const endSegment = normalizedSegments[endIndex];
+        const duration = endSegment.end - startSegment.start;
 
         if (duration < minDuration) {
           continue;
@@ -583,33 +586,21 @@ export const fallbackClipService = {
           break;
         }
 
-        const candidate = buildCandidateWindow(normalizedSegments.slice(startIndex, endIndex + 1), minDuration);
-        if (!candidate) {
-          continue;
-        }
-
+        // Fast-path: check excluded zones BEFORE expensive text/regex scoring in buildCandidateWindow
         if (excludedZones && excludedZones.length > 0) {
-          let overlapsExcluded = false;
-          const windowSize = Math.max(30, safeDuration / 20);
-          const candBuffer = Math.max(10, windowSize * 0.25);
-          const candStart = candidate.start - candBuffer;
-          const candEnd = candidate.end + candBuffer;
-
-          for (const zone of excludedZones) {
-            const zoneDuration = zone.end - zone.start;
-            const zoneBuffer = Math.max(10, windowSize * 0.25);
-            const exclStart = zone.start - zoneBuffer;
-            const exclEnd = zone.end + zoneBuffer;
-
-            if (candStart < exclEnd && exclStart < candEnd) {
-              overlapsExcluded = true;
-              break;
-            }
-          }
-
+          const candStart = startSegment.start - zoneBuffer;
+          const candEnd = endSegment.end + zoneBuffer;
+          const overlapsExcluded = excludedZones.some(
+            (zone) => candStart < zone.end + zoneBuffer && zone.start - zoneBuffer < candEnd
+          );
           if (overlapsExcluded) {
             continue;
           }
+        }
+
+        const candidate = buildCandidateWindow(normalizedSegments.slice(startIndex, endIndex + 1), minDuration);
+        if (!candidate) {
+          continue;
         }
 
         if (!bestCandidate || candidate.score > bestCandidate.score) {
