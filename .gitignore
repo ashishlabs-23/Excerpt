@@ -48,6 +48,8 @@ error.log
 /temp/
 temp/
 apps/api/temp/
+apps/temp/
+.manus/
 /scratch/
 scratch/
 

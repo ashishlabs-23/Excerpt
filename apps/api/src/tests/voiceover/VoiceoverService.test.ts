@@ -1,6 +1,8 @@
 import {
   VoiceoverService,
   sanitizeNarrationText,
+  stripSsmlForPlainTts,
+  resolveVoiceIdForProvider,
   VoiceConfig,
 } from '../../services/VoiceoverService';
 
@@ -68,6 +70,31 @@ describe('VoiceoverService Subsystem', () => {
       const pathGoogle = service.getCacheFilePath('Hello world', configA, 'google');
 
       expect(pathEleven).not.toBe(pathGoogle);
+    });
+
+    it('produces distinct hash when languageCode changes', () => {
+      const pathUS = service.getCacheFilePath('Hello world', { ...configA, languageCode: 'en-US' }, 'google');
+      const pathGB = service.getCacheFilePath('Hello world', { ...configA, languageCode: 'en-GB' }, 'google');
+      expect(pathUS).not.toBe(pathGB);
+    });
+  });
+
+  describe('SSML stripping & provider-safe voice resolution', () => {
+    it('converts <break/> tags to natural pause punctuation and strips other SSML', () => {
+      const cleaned = stripSsmlForPlainTts(
+        'Wait <break time="400ms"/> this is <emphasis level="strong">huge</emphasis>!'
+      );
+      expect(cleaned).toBe('Wait ... this is huge!');
+    });
+
+    it('never leaks ElevenLabs voice IDs to Google/OpenAI fallback providers', () => {
+      const elevenId = 'pNInz6obpgDQGcFmaJgB';
+      expect(resolveVoiceIdForProvider('google', elevenId, 'FEMALE')).toBe('en-US-Neural2-F');
+      expect(resolveVoiceIdForProvider('openai', elevenId, 'MALE')).toBe('onyx');
+      expect(resolveVoiceIdForProvider('elevenlabs', elevenId, 'MALE')).toBe(elevenId);
+      expect(resolveVoiceIdForProvider('google', 'en-IN-Neural2-A', 'FEMALE')).toBe('en-IN-Neural2-A');
+      expect(resolveVoiceIdForProvider('elevenlabs', 'en-US-Neural2-D', 'MALE')).toBe(elevenId);
+      expect(resolveVoiceIdForProvider('openai', 'nova', 'FEMALE')).toBe('nova');
     });
   });
 

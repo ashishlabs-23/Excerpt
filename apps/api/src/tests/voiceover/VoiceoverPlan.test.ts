@@ -150,5 +150,25 @@ describe('VoiceoverPlan Subsystem', () => {
       expect(segments[2].startTime).toBeGreaterThan(segments[1].startTime);
       expect(segments[2].endTime).toBeLessThanOrEqual(18);
     });
+
+    it('scales dense multi-turn scripts inside short durations without overflowing', () => {
+      const script = [
+        '[Speaker 1]: First quick line.',
+        '[Speaker 2]: Second quick line.',
+        '[Speaker 1]: Third quick line.',
+        '[Speaker 2]: Fourth quick line.',
+        '[Speaker 1]: Fifth quick line.',
+      ].join('\n');
+
+      const segments = parseDuoCommentary(script, 6);
+      expect(segments).toHaveLength(5);
+      for (let i = 0; i < segments.length; i++) {
+        expect(segments[i].endTime).toBeGreaterThan(segments[i].startTime);
+        expect(segments[i].endTime).toBeLessThanOrEqual(6);
+        if (i > 0) {
+          expect(segments[i].startTime).toBeGreaterThanOrEqual(segments[i - 1].endTime);
+        }
+      }
+    });
   });
 });

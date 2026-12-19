@@ -134,6 +134,52 @@ export function sanitizeNarrationText(text: string): string {
   return sanitized;
 }
 
+const OPENAI_VOICES = new Set(['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer']);
+const GOOGLE_VOICE_REGEX = /^[a-z]{2,3}-[A-Z]{2}-(Neural2|Wavenet|Standard|Studio|Journey|Chirp)-[A-Z0-9]+$/;
+
+/**
+ * Strips SSML tags for providers that do not natively parse Google SSML
+ * (OpenAI TTS, ElevenLabs), turning <break/> tags into natural pause punctuation.
+ */
+export function stripSsmlForPlainTts(text: string): string {
+  return text
+    .replace(/<break\b[^>]*\/?>/gi, ' ... ')
+    .replace(/<\/?(emphasis|prosody|phoneme|say-as|sub|speak)(\s+[^>]*?)?\/?>/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function resolveVoiceIdForProvider(
+  provider: VoiceProvider,
+  voiceId: string | undefined,
+  gender: VoiceGender
+): string {
+  if (provider === 'google') {
+    if (voiceId && GOOGLE_VOICE_REGEX.test(voiceId)) return voiceId;
+    return GOOGLE_DEFAULT_VOICES[gender];
+  }
+  if (provider === 'openai') {
+    const normalized = voiceId?.toLowerCase();
+    if (normalized && OPENAI_VOICES.has(normalized)) return normalized;
+    return gender === 'FEMALE' ? 'nova' : 'onyx';
+  }
+  // ElevenLabs IDs are alphanumeric hashes (~20 chars) — don't pass Google/OpenAI names
+  if (voiceId && !GOOGLE_VOICE_REGEX.test(voiceId) && !OPENAI_VOICES.has(voiceId.toLowerCase())) {
+    return voiceId;
+  }
+  return 'pNInz6obpgDQGcFmaJgB';
+}
+
+function escapeXmlForSsmlText(text: string): string {
+  // Preserve whitelisted SSML tags while escaping bare &, <, > in prose
+  return text.replace(/(<\/?(?:break|emphasis|prosody|phoneme|say-as|sub)(?:\s+[^>]*?)?\/?>)|([&<>])/gi, (m, tag, ch) => {
+    if (tag) return tag;
+    if (ch === '&') return '&amp;';
+    if (ch === '<') return '&lt;';
+    return '&gt;';
+  });
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Google Cloud TTS
 // ─────────────────────────────────────────────────────────────────────────────
@@ -151,11 +197,12 @@ async function synthesizeWithGoogle(
   }
 
   const gender = config.gender || 'NEUTRAL';
-  const voiceName = config.voiceId || GOOGLE_DEFAULT_VOICES[gender];
+  const voiceName = resolveVoiceIdForProvider('google', config.voiceId, gender);
   const languageCode = config.languageCode || 'en-US';
+  const hasSsml = /<(break|emphasis|prosody|phoneme|say-as|sub)\b/i.test(text);
 
   const requestBody = {
-    input: { text },
+    input: hasSsml ? { ssml: `<speak>${escapeXmlForSsmlText(text)}</speak>` } : { text },
     voice: {
       languageCode,
       name: voiceName,
@@ -176,6 +223,7 @@ async function synthesizeWithGoogle(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(requestBody),
+    signal: AbortSignal.timeout(30000),
   });
 
   if (!response.ok) {
@@ -207,14 +255,9 @@ async function synthesizeWithOpenAI(
     throw new Error('OPENAI_API_KEY not configured.');
   }
 
-  // Map gender to OpenAI voice
-  const voiceMap: Record<VoiceGender, string> = {
-    NEUTRAL: 'onyx',
-    MALE: 'onyx',
-    FEMALE: 'nova',
-  };
-  const voice = config.voiceId || voiceMap[config.gender || 'NEUTRAL'];
+  const voice = resolveVoiceIdForProvider('openai', config.voiceId, config.gender || 'NEUTRAL');
   const speed = config.speakingRate ?? 1.0;
+  const plainText = stripSsmlForPlainTts(text);
 
   const response = await fetch('https://api.openai.com/v1/audio/speech', {
     method: 'POST',
@@ -224,11 +267,12 @@ async function synthesizeWithOpenAI(
     },
     body: JSON.stringify({
       model: 'tts-1-hd',
-      input: text,
+      input: plainText,
       voice,
       speed: Math.max(0.25, Math.min(4.0, speed)),
       response_format: 'mp3',
     }),
+    signal: AbortSignal.timeout(30000),
   });
 
   if (!response.ok) {
@@ -253,7 +297,8 @@ async function synthesizeWithElevenLabs(
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) throw new Error('ELEVENLABS_API_KEY not configured.');
 
-  const voiceId = config.voiceId || 'pNInz6obpgDQGcFmaJgB'; // Adam — standard voice, works on free tier
+  const voiceId = resolveVoiceIdForProvider('elevenlabs', config.voiceId, config.gender || 'NEUTRAL');
+  const plainText = stripSsmlForPlainTts(text);
 
   const excitement = config.excitement ?? 0.5;
   const energy = config.energy ?? 0.5;
@@ -266,6 +311,8 @@ async function synthesizeWithElevenLabs(
   const similarityBoost = Math.max(0.2, Math.min(1.0, 0.5 + energy * 0.4));
   // style: expressive exaggeration/drama (0.0 - 1.0)
   const style = Math.max(0.0, Math.min(1.0, drama));
+  // ElevenLabs supports speed in [0.7, 1.2]
+  const speed = Math.max(0.7, Math.min(1.2, config.speakingRate ?? 1.0));
 
   const response = await fetch(
     `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/stream`,
@@ -277,15 +324,17 @@ async function synthesizeWithElevenLabs(
         'Accept': 'audio/mpeg',
       },
       body: JSON.stringify({
-        text,
+        text: plainText,
         model_id: 'eleven_turbo_v2_5',
         voice_settings: {
           stability,
           similarity_boost: similarityBoost,
           style,
+          speed,
           use_speaker_boost: true,
         },
       }),
+      signal: AbortSignal.timeout(30000),
     }
   );
 
@@ -338,6 +387,7 @@ export class VoiceoverService {
         text,
         provider,
         voiceId: config.voiceId,
+        languageCode: config.languageCode ?? 'en-US',
         gender: config.gender,
         speakingRate: config.speakingRate ?? 1.0,
         pitch: config.pitch ?? 0,
@@ -480,7 +530,8 @@ export class VoiceoverService {
       if (apiKey) {
         try {
           const response = await fetch('https://api.elevenlabs.io/v1/voices', {
-            headers: { 'xi-api-key': apiKey }
+            headers: { 'xi-api-key': apiKey },
+            signal: AbortSignal.timeout(10000),
           });
           if (response.ok) {
             const data = await response.json() as { voices: any[] };

@@ -248,22 +248,29 @@ export function parseDuoCommentary(
     }
   }
 
+  const safeTotalDuration = Math.max(0.5, Number.isFinite(totalDuration) ? totalDuration : 30);
+  const pauseSec = 0.2;
+  const totalPauseBudget = Math.min(pauseSec * Math.max(0, turns.length - 1), safeTotalDuration * 0.25);
+  const perPauseSec = turns.length > 1 ? totalPauseBudget / (turns.length - 1) : 0;
+  const speechBudget = Math.max(0.5, safeTotalDuration - totalPauseBudget);
+
   const totalWords = turns.reduce((acc, t) => acc + t.wordCount, 0) || 1;
   const segments: VoiceoverSegment[] = [];
   let currentTime = 0;
 
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i];
-    const turnDuration = Math.max(1.5, (turn.wordCount / totalWords) * totalDuration);
+    const isLast = i === turns.length - 1;
+    const allocated = (turn.wordCount / totalWords) * speechBudget;
     const startTime = Number(currentTime.toFixed(2));
-    const endTime = Number(Math.min(totalDuration, startTime + turnDuration).toFixed(2));
+    const endTime = Number((isLast ? safeTotalDuration : Math.min(safeTotalDuration, startTime + Math.max(0.3, allocated))).toFixed(2));
 
     const isA = turn.speaker === 'A';
     segments.push({
       id: `duo-${i + 1}-${turn.speaker.toLowerCase()}`,
       type: isA ? 'narration' : 'transition',
       startTime,
-      endTime,
+      endTime: Math.max(Number((startTime + 0.1).toFixed(2)), endTime),
       text: turn.text,
       voice: isA ? options?.voiceA : (options?.voiceB || options?.voiceA),
       provider: isA ? (options?.providerA || 'elevenlabs') : (options?.providerB || options?.providerA || 'elevenlabs'),
@@ -273,7 +280,7 @@ export function parseDuoCommentary(
       drama: isA ? 0.5 : 0.7,
     });
 
-    currentTime = endTime + 0.2; // 200ms natural conversational pause
+    currentTime = endTime + perPauseSec;
   }
 
   return segments;
