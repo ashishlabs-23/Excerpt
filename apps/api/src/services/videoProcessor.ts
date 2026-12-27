@@ -222,6 +222,8 @@ export interface SinglePassRenderOptions {
   enableParallelChunking?: boolean;
   enableSilenceCompression?: boolean;
   forcedHw?: string;
+  enableMicroSfx?: boolean;
+  sfxCues?: Array<{ file: 'pop_subtle.wav' | 'whoosh_soft.wav' | 'riser_short.wav'; atMs: number; volume?: number }>;
 }
 
 export type RenderClipOptions = SinglePassRenderOptions;
@@ -1279,9 +1281,45 @@ export class VideoProcessor {
         const audioFilter = audioFilterParts.join(',');
 
         const hasAudio = await this.hasAudioStream(inputPath);
+        const ALLOWED_SFX_FILES = new Set(['pop_subtle.wav', 'whoosh_soft.wav', 'riser_short.wav']);
+        const sfxBaseDir = path.resolve(__dirname, '../../assets/sfx');
+        const activeSfxInputs: Array<{ inputIdx: number; delayMs: number; volume: number }> = [];
+        if (options.enableMicroSfx && Array.isArray(options.sfxCues) && options.sfxCues.length > 0) {
+          let nextInputIdx = 1 + (bRollClips?.length || 0);
+          for (const cue of options.sfxCues) {
+            if (!ALLOWED_SFX_FILES.has(cue.file)) continue;
+            const cuePath = path.join(sfxBaseDir, cue.file);
+            if (!fs.existsSync(cuePath)) continue;
+            const delayMs = Math.max(0, Math.round(Number(cue.atMs) || 0));
+            const volume = Math.max(0.05, Math.min(0.6, Number(cue.volume ?? 0.22)));
+            inputs.push('-i', cuePath);
+            activeSfxInputs.push({ inputIdx: nextInputIdx++, delayMs, volume });
+          }
+        }
+
+        const baseAudioLabel = activeSfxInputs.length > 0 ? '[basea]' : '[outa]';
         let audioCleanMap = '[outa]';
         let audioCaptionedMap = '[outa]';
-        if (isDualOutput) {
+        if (activeSfxInputs.length > 0) {
+          if (hasAudio) {
+            filterParts.push(`[0:a]${audioFilter}${baseAudioLabel}`);
+          } else {
+            filterParts.push(`anullsrc=r=48000:cl=stereo,atrim=0:${effectiveDuration}${baseAudioLabel}`);
+          }
+          const mixLabels = [baseAudioLabel];
+          activeSfxInputs.forEach((sfx, i) => {
+            const lbl = `[sfx${i}]`;
+            filterParts.push(`[${sfx.inputIdx}:a]volume=${sfx.volume.toFixed(3)},adelay=${sfx.delayMs}|${sfx.delayMs}${lbl}`);
+            mixLabels.push(lbl);
+          });
+          if (isDualOutput) {
+            audioCleanMap = '[outa1]';
+            audioCaptionedMap = '[outa2]';
+            filterParts.push(`${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=first:normalize=0,asplit[outa1][outa2]`);
+          } else {
+            filterParts.push(`${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=first:normalize=0[outa]`);
+          }
+        } else if (isDualOutput) {
           audioCleanMap = '[outa1]';
           audioCaptionedMap = '[outa2]';
           if (hasAudio) {

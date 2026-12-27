@@ -1,0 +1,39 @@
+{
+  "dataset": "QVHighlights official train/val (jayleicn/moment_detr)",
+  "train_windows": 12803,
+  "val_windows": 2803,
+  "ridge_best_alpha": 200.0,
+  "cv_rmse_groupkfold5": 0.1627,
+  "benchmark_table": {
+    "Ridge(tuned)": { "rmse": 0.1601, "spearman": 0.4192, "ndcg@3": 0.9811 },
+    "LightGBM": { "rmse": 0.1646, "spearman": 0.3998, "ndcg@3": 0.9818 },
+    "XGBoost": { "rmse": 0.162, "spearman": 0.4209, "ndcg@3": 0.9831 },
+    "CatBoost": { "rmse": 0.1598, "spearman": 0.4411, "ndcg@3": 0.983 }
+  },
+  "feature_cols": [
+    "rel_start", "rel_end", "rel_dur", "dur_sec",
+    "in_first_20pct", "in_mid_body", "in_last_20pct",
+    "query_len", "content_word_ratio", "hook_density",
+    "action_density", "emotion_density", "has_number",
+    "window_count", "is_primary_window", "saliency_variance"
+  ],
+  "mean": [
+    0.416596, 0.584352, 0.167756, 25.083652,
+    0.296259, 0.619464, 0.298602, 10.128095,
+    0.695808, 0.01473, 0.033655, 0.004397,
+    0.005467, 3.651566, 0.563774, 0.110369
+  ],
+  "std": [
+    0.296277, 0.297445, 0.199049, 29.763327,
+    0.456606, 0.485519, 0.457645, 3.913498,
+    0.126232, 0.040637, 0.059152, 0.02685,
+    0.07374, 4.179734, 0.495916, 0.057704
+  ],
+  "weights": [
+    -0.006327, -0.001891, 0.006592, 0.005968,
+    0.011595, -0.009802, -0.003117, 0.003252,
+    0.003033, -0.002448, -0.003012, 0.000166,
+    -0.003158, -0.003894, -0.009263, -0.078749
+  ],
+  "intercept": 0.696512
+}

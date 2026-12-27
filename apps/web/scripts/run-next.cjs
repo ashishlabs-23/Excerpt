@@ -24,15 +24,22 @@ if (mode === "dev") {
   clearNextCache();
 }
 
+const cacheDir = process.env.EXCERPT_CACHE_DIR || "C:/Excerpt_Cache";
+const cacheNodeModules = path.join(cacheDir, "node_modules");
 const env = {
   ...process.env,
   NEXT_TELEMETRY_DISABLED: process.env.NEXT_TELEMETRY_DISABLED || "1",
+  NODE_PATH: [
+    path.join(cacheDir, "apps/web/node_modules"),
+    cacheNodeModules,
+    process.env.NODE_PATH,
+  ].filter((p) => p && fs.existsSync(p)).join(path.delimiter),
 };
 
 delete env.NEXT_PRIVATE_LOCAL_WEBPACK;
 
 const nextBin = require.resolve("next/dist/bin/next", {
-  paths: [webDir],
+  paths: [webDir, path.join(cacheDir, "apps/web"), cacheNodeModules],
 });
 
 const child = spawn(process.execPath, [nextBin, mode, ...extraArgs], {

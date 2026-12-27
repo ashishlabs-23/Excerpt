@@ -826,7 +826,8 @@ Return only JSON.`;
     candidateWindows: CandidateWindow[] = [],
     intent: 'viral' | 'storyteller' | 'educational' | 'action' | 'gaming' | 'sports' | 'mystery' | 'discovery' | 'football' = 'viral',
     excludedZones?: { start: number; end: number }[],
-    durationConfig?: { minDuration?: number; maxDuration?: number; targetDuration?: number }
+    durationConfig?: { minDuration?: number; maxDuration?: number; targetDuration?: number },
+    signalSummaryText?: string
   ): Promise<ClipSegment[]> {
     console.log(`[AIService]: Initiating ${intent.toUpperCase()} Protocol Decode for ${numClips} moments...`);
     
@@ -921,6 +922,9 @@ Return only JSON.`;
               excludedZones.map(z => `- [${z.start.toFixed(1)}s - ${z.end.toFixed(1)}s]`).join('\n') + 
               `\nChoose clips strictly from the remaining timeline gaps to maximize overall timeline coverage.`;
             systemPrompt += exclusionText;
+          }
+          if (signalSummaryText && signalSummaryText.trim().length > 0) {
+            systemPrompt += `\n\n${signalSummaryText.trim()}\nPrioritize candidate moments that align with these audio/visual/replay peaks when narratively complete.`;
           }
           const providers = [
             { name: 'Gemini', run: () => this.generateWithGemini(systemPrompt, userPrompt, 1) },
@@ -1041,5 +1045,52 @@ Return only JSON.`;
     }
 
     return finalClips;
+  }
+
+  /**
+   * Head-to-head relative rerank for finalist clips (Clips Kitty pattern).
+   * Breaks narrow score clustering from small/cheap LLMs by asking the model
+   * to order indices strictly from strongest to weakest hook+payoff.
+   * Safe fallback: returns original order unchanged on any failure or invalid JSON.
+   */
+  async rerankFinalistsHeadToHead(
+    clips: ClipSegment[],
+    intent: string = 'viral'
+  ): Promise<ClipSegment[]> {
+    if (!Array.isArray(clips) || clips.length < 3) {
+      return clips;
+    }
+
+    const systemPrompt =
+      `You are a strict short-form video editor. Compare the candidate clips HEAD-TO-HEAD for "${intent}" retention ` +
+      `(hook strength, payoff clarity, emotional punch, pacing). Return ONLY a JSON array of 0-based integers ` +
+      `representing the exact order from BEST to WORST (e.g. [2,0,1]). Include every index exactly once.`;
+
+    const userPrompt = clips
+      .map((c, idx) =>
+        `[${idx}] ${c.start_time.toFixed(1)}s-${c.end_time.toFixed(1)}s | title="${c.title || ''}" | hook="${c.hook || ''}" | score=${c.clip_score ?? c.virality_score}`
+      )
+      .join('\n');
+
+    try {
+      const text = await this.generateWithGemini(systemPrompt, userPrompt, 1);
+      const parsed = this.extractJsonArray(text);
+      const seen = new Set<number>();
+      const validOrder: number[] = [];
+      for (const item of parsed) {
+        const idx = typeof item === 'number' ? item : Number(item);
+        if (Number.isInteger(idx) && idx >= 0 && idx < clips.length && !seen.has(idx)) {
+          seen.add(idx);
+          validOrder.push(idx);
+        }
+      }
+      if (validOrder.length !== clips.length) {
+        return clips;
+      }
+      return validOrder.map(idx => clips[idx]);
+    } catch (err: any) {
+      console.warn(`[AIService]: Head-to-head rerank skipped, keeping original order: ${err?.message || err}`);
+      return clips;
+    }
   }
 }

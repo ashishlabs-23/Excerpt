@@ -111,6 +111,7 @@ describe('P4.4 Event-Driven Render Fan-In Coordination', () => {
         status: 'uploaded',
         storage_path: `jobs/${concurrentJobId}/${clipId}.mp4`,
         video_url: `https://storage.local/jobs/${concurrentJobId}/${clipId}.mp4`,
+        metadata: { delivery_receipt: { hasFtyp: true, hasVideoStream: true, observedDurationSec: 30 } },
       };
     }
     firebaseDb.writeQueue(queue);
@@ -160,7 +161,13 @@ describe('P4.4 Event-Driven Render Fan-In Coordination', () => {
       const rjId = `rj_stag_${i}_${staggeredJobId}`;
       const clipId = `clip_stag_${i}_${staggeredJobId}`;
       queue.render_jobs.push({ id: rjId, job_id: staggeredJobId, clip_id: clipId, status: 'completed' });
-      queue.clips[clipId] = { id: clipId, job_id: staggeredJobId, status: 'uploaded', video_url: `https://storage.local/${clipId}.mp4` };
+      queue.clips[clipId] = {
+        id: clipId,
+        job_id: staggeredJobId,
+        status: 'uploaded',
+        video_url: `https://storage.local/${clipId}.mp4`,
+        metadata: { delivery_receipt: { hasFtyp: true, hasVideoStream: true, observedDurationSec: 30 } },
+      };
     }
     firebaseDb.writeQueue(queue);
 
@@ -178,7 +185,13 @@ describe('P4.4 Event-Driven Render Fan-In Coordination', () => {
       const rjId = `rj_stag_${i}_${staggeredJobId}`;
       const clipId = `clip_stag_${i}_${staggeredJobId}`;
       freshQueue.render_jobs.push({ id: rjId, job_id: staggeredJobId, clip_id: clipId, status: 'completed' });
-      freshQueue.clips[clipId] = { id: clipId, job_id: staggeredJobId, status: 'uploaded', video_url: `https://storage.local/${clipId}.mp4` };
+      freshQueue.clips[clipId] = {
+        id: clipId,
+        job_id: staggeredJobId,
+        status: 'uploaded',
+        video_url: `https://storage.local/${clipId}.mp4`,
+        metadata: { delivery_receipt: { hasFtyp: true, hasVideoStream: true, observedDurationSec: 30 } },
+      };
     }
     firebaseDb.writeQueue(freshQueue);
 
@@ -216,7 +229,13 @@ describe('P4.4 Event-Driven Render Fan-In Coordination', () => {
       const rjId = `rj_dup_${i}_${dupJobId}`;
       const clipId = `clip_dup_${i}_${dupJobId}`;
       queue.render_jobs.push({ id: rjId, job_id: dupJobId, clip_id: clipId, status: 'completed' });
-      queue.clips[clipId] = { id: clipId, job_id: dupJobId, status: 'uploaded', video_url: `https://storage.local/${clipId}.mp4` };
+      queue.clips[clipId] = {
+        id: clipId,
+        job_id: dupJobId,
+        status: 'uploaded',
+        video_url: `https://storage.local/${clipId}.mp4`,
+        metadata: { delivery_receipt: { hasFtyp: true, hasVideoStream: true, observedDurationSec: 30 } },
+      };
     }
     firebaseDb.writeQueue(queue);
 

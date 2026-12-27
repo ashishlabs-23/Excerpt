@@ -1,4 +1,4 @@
-import { CandidateGenerator } from '@excerpt/clipping-core';
+import { CandidateGenerator, buildOneSecondSignalTimeline } from '@excerpt/clipping-core';
 import { CriticEngine } from '../../services/intelligence/CriticEngine';
 import { PersonaRankingEngine } from '../../services/intelligence/PersonaRankingEngine';
 import { fallbackClipService } from '../../services/fallbackClipService';
@@ -20,6 +20,10 @@ export interface CandidateInput {
   recoveryMode?: boolean;
   excludedZones?: any[];
   intent?: string;
+  audioEnergy?: Array<{ second: number; energy: number }>;
+  sceneCutsSec?: number[];
+  motion?: Array<{ second: number; score: number }>;
+  heatmap?: Array<{ startSec: number; endSec: number; value: number }>;
   aiService: AIService;
   pipelineContext: PipelineContext;
 }
@@ -53,6 +57,10 @@ export class CandidateStage implements PipelineStage<CandidateInput, CandidateOu
       recoveryMode = false,
       excludedZones = [],
       intent,
+      audioEnergy,
+      sceneCutsSec,
+      motion,
+      heatmap,
       aiService,
       pipelineContext,
     } = input;
@@ -108,6 +116,17 @@ export class CandidateStage implements PipelineStage<CandidateInput, CandidateOu
           }
         }
 
+        const signalSummaryText =
+          sourceDuration > 0 && (audioEnergy?.length || sceneCutsSec?.length || motion?.length || heatmap?.length)
+            ? buildOneSecondSignalTimeline({
+                durationSec: sourceDuration,
+                audioEnergy,
+                sceneCutsSec,
+                motion,
+                heatmap,
+              }).summaryText
+            : undefined;
+
         try {
           candidates = await aiService.detectClips(
             transcriptionText,
@@ -115,7 +134,9 @@ export class CandidateStage implements PipelineStage<CandidateInput, CandidateOu
             numClips,
             heuristicCandidates,
             intent as any,
-            excludedZones
+            excludedZones,
+            undefined,
+            signalSummaryText
           );
           if (!Array.isArray(candidates) || candidates.length === 0) {
             console.warn(`[CandidateStage]: AI detection returned 0 clips, falling back to heuristic.`);
@@ -131,6 +152,10 @@ export class CandidateStage implements PipelineStage<CandidateInput, CandidateOu
             generationMode = 'heuristic';
           } else {
             generationMode = 'ai';
+            // Head-to-head relative rerank breaks narrow score clustering on >= 3 finalists
+            if (candidates.length >= 3 && typeof (aiService as any).rerankFinalistsHeadToHead === 'function') {
+              candidates = await aiService.rerankFinalistsHeadToHead(candidates, intent || 'viral');
+            }
           }
         } catch (aiErr: any) {
           console.warn(`[CandidateStage]: AI detection failed, falling back to heuristic: ${aiErr.message}`);

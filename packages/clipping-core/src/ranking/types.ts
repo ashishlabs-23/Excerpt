@@ -31,6 +31,7 @@ export interface RenderJob {
   endMs: number;
   durationMs: number;
   rankingScore: number;
+  calibratedSaliencyScore?: number;
   viralityIndex?: number;
   hookDropoff3sPct?: number;
   retentionRiskFlags?: string[];

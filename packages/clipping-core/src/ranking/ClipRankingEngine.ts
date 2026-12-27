@@ -2,6 +2,7 @@ import { AuditableEvaluation } from '../evaluation/types';
 import { ClipCandidate } from '../candidates/types';
 import { RankingProfile, RankingPlan, RenderJob } from './types';
 import { RetentionPredictor } from './RetentionPredictor';
+import { scoreCalibratedSaliency } from './calibratedSaliency';
 
 interface ScoredCandidate {
   evaluation: AuditableEvaluation;
@@ -94,12 +95,19 @@ export class ClipRankingEngine {
         ? `Ranked ${sc.compositeScore.toFixed(3)} with retention risks: ${retentionRiskFlags.join(', ')}`
         : `Ranked ${sc.compositeScore.toFixed(3)} (virality ${retention.viralityIndex}, 3s retention ${retention.hookDropoff3sPct}%)`;
 
+      const calibratedSaliencyScore = scoreCalibratedSaliency({
+        dur_sec: durationSec,
+        ...(rawWords.length > 0 ? { query_len: rawWords.length } : {}),
+        ...(typeof c.hook === 'number' && Number.isFinite(c.hook) ? { hook_density: Math.min(1, Math.max(0, c.hook * 0.05)) } : {}),
+      });
+
       return {
         candidateId: c.candidateId,
         startMs,
         endMs,
         durationMs: endMs - startMs,
         rankingScore: sc.compositeScore,
+        calibratedSaliencyScore,
         viralityIndex: retention.viralityIndex,
         hookDropoff3sPct: retention.hookDropoff3sPct,
         retentionRiskFlags,
@@ -141,7 +149,14 @@ export class ClipRankingEngine {
       }
     }
 
-    return totalWeight > 0 ? weightedSum / totalWeight : 0;
+    const baseScore = totalWeight > 0 ? weightedSum / totalWeight : 0;
+    // Capped empirical audience-replay bonus (never penalizes clips when absent)
+    const rawHeatmap = c.heatmapScore;
+    const heatmapBonus =
+      typeof rawHeatmap === 'number' && Number.isFinite(rawHeatmap) && rawHeatmap > 0
+        ? Math.min(0.08, Math.max(0, rawHeatmap * 0.08))
+        : 0;
+    return baseScore + heatmapBonus;
   }
 
   private static compareDeterministic(a: ScoredCandidate, b: ScoredCandidate): number {

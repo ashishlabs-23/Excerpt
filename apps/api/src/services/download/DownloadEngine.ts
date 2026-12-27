@@ -262,6 +262,7 @@ export class DownloadIntelligenceEngine {
 
       args.push(
         '--geo-bypass',
+        '--write-info-json',
         '--no-write-subs',
         '--no-embed-subs',
         '--no-write-auto-subs',

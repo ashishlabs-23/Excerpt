@@ -45,6 +45,8 @@ export interface ClipCandidate {
   informationDensity?: number;
   platformFit?: number;
   novelty?: number;
+  /** Optional normalized [0..1] YouTube most-replayed / chat-activity score */
+  heatmapScore?: number;
   
   confidence: number;
   evidence: string[]; // text/transcript fragments used as evidence

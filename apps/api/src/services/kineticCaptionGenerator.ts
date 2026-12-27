@@ -25,8 +25,9 @@ export function resolveCaptionLayout(
 ): CaptionLayoutResolution {
     const isFitHeadline = options?.framingMode === 'fit_headline';
     const isFitLetterbox = options?.framingMode === 'fit_letterbox';
-    let alignment: 2 | 5 | 8 = 2;
-    let marginV = isLandscape ? 90 : (isFitLetterbox ? 320 : (isFitHeadline ? 240 : 380));
+    const isSplitStack = options?.framingMode === 'split_stack';
+    let alignment: 2 | 5 | 8 = isSplitStack && !isLandscape ? 5 : 2;
+    let marginV = isSplitStack && !isLandscape ? 0 : (isLandscape ? 90 : (isFitLetterbox ? 320 : (isFitHeadline ? 240 : 380)));
     let hasFaceConflict = false;
     let noSafePlacement = false;
 
@@ -77,7 +78,15 @@ export function resolveCaptionLayout(
 }
 export type CaptionPreset = 'hormozi' | 'mrbeast' | 'neon' | 'minimalist' | 'submagic' | 'tiktok' | 'minimal' | 'dev_syntax' | 'aesthetic_serif';
 
+const PROFANITY_REGEX = /^(fuck|fucking|fucked|fucker|shit|shitty|bitch|asshole|bastard|damn|dick|pussy|cunt)$/i;
+
 export class KineticCaptionGenerator {
+    static maskProfanity(raw: string): string {
+        return raw.replace(/[A-Za-z]+/g, (tok) => {
+            if (!PROFANITY_REGEX.test(tok)) return tok;
+            return tok[0] + '*'.repeat(Math.max(2, tok.length - 1));
+        });
+    }
     private emojiMap: Record<string, string> = {
         'fire': '🔥',
         'great': '🙌',
@@ -145,7 +154,7 @@ export class KineticCaptionGenerator {
     }
 
     generateASS(
-        words: {start: number; end: number; word: string}[],
+        words: {start: number; end: number; word: string; speaker?: string; speakerId?: string}[],
         outputPath: string,
         preset: CaptionPreset | string = 'submagic',
         clipDurationSec?: number,
@@ -160,6 +169,7 @@ export class KineticCaptionGenerator {
             speakerFaces?: Array<{ x: number; y: number; width?: number; height?: number; w?: number; h?: number }>;
             language?: string;
             brandPreset?: Partial<BrandPreset>;
+            censorProfanity?: boolean;
         }
     ) {
         const normalizedPreset = (preset || 'submagic').toLowerCase();
@@ -291,11 +301,23 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 return {
                     start: s,
                     end: e,
-                    word: (w.word || '').replace(/[{}\\\r\n\x00-\x1f\x7f]/g, '').trim(),
+                    word: (options?.censorProfanity ? KineticCaptionGenerator.maskProfanity(w.word || '') : (w.word || ''))
+                        .replace(/[{}\\\r\n\x00-\x1f\x7f]/g, '').trim(),
+                    speaker: w.speaker || w.speakerId,
                 };
             })
             .filter(w => w.word.length > 0 && w.end > w.start)
             .sort((a, b) => a.start - b.start);
+
+        // Assign distinct highlight colors per speaker when >= 2 speakers appear
+        const speakerPalette = [highlightColor, '&H00FFFF00&', '&H005EC522&', '&H00B469FF&'];
+        const speakerColorMap = new Map<string, string>();
+        for (const w of words) {
+            if (w.speaker && !speakerColorMap.has(w.speaker)) {
+                speakerColorMap.set(w.speaker, speakerPalette[speakerColorMap.size % speakerPalette.length]);
+            }
+        }
+        const multiSpeakerEnabled = speakerColorMap.size >= 2;
 
         // Assertions: firstCaption >= 0, lastCaption <= clipDurationSec
         if (words.length > 0) {
@@ -383,7 +405,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     
                     if (idx === activeIdx) {
                         const rawClean = w.word.toLowerCase().replace(/[^a-z0-9$%]/g, '');
-                        let wordHighlightColor = highlightColor;
+                        let wordHighlightColor = (multiSpeakerEnabled && w.speaker && speakerColorMap.get(w.speaker)) || highlightColor;
                         let scalePop = 108;
 
                         if (KineticCaptionGenerator.POWER_WORDS_FINANCIAL.has(rawClean) || /^(\$|\d+x|\d+%)|(\d+k|\d+m|\d+b)$/i.test(rawClean)) {

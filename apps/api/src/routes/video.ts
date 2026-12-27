@@ -1342,6 +1342,60 @@ router.post('/download-token/:clipId', requireUserJWT, async (req: Request, res:
   }
 });
 
+router.get('/clips/:clipId/subtitles', requireUserJWT, async (req: Request, res: Response) => {
+  const clipId = String(req.params.clipId);
+  const format = String(req.query.format || 'srt').toLowerCase() === 'vtt' ? 'vtt' : 'srt';
+
+  try {
+    const clip = await fetchClipAnywhere(clipId);
+    if (!clip) {
+      return res.status(404).json({ error: 'Clip not found' });
+    }
+    if (!denyUnlessOwner(getClipOwnerId(clip), req.user.id, res, 'clip')) {
+      return;
+    }
+
+    const { buildSrtFromSegments } = require('../services/pipelineUtils');
+    const rawWords: any[] = Array.isArray(clip?.metadata?.words)
+      ? clip.metadata.words
+      : (Array.isArray(clip?.words) ? clip.words : []);
+    const clipStart = typeof clip?.start_time === 'number' ? clip.start_time : 0;
+    const clipEnd = typeof clip?.end_time === 'number' ? clip.end_time : clipStart + 30;
+
+    // Group words into ~6-word subtitle cues if only word tokens exist
+    const segments: Array<{ start: number; end: number; text: string }> = [];
+    if (Array.isArray(clip?.metadata?.segments) && clip.metadata.segments.length > 0) {
+      for (const seg of clip.metadata.segments) {
+        if (typeof seg?.start === 'number' && typeof seg?.end === 'number' && typeof seg?.text === 'string') {
+          segments.push({ start: seg.start, end: seg.end, text: seg.text });
+        }
+      }
+    } else if (rawWords.length > 0) {
+      const isRelative = rawWords[0].start < Math.max(1, clipStart - 1);
+      const offset = isRelative ? clipStart : 0;
+      for (let i = 0; i < rawWords.length; i += 6) {
+        const chunk = rawWords.slice(i, i + 6);
+        const start = Number(chunk[0].start) + offset;
+        const end = Number(chunk[chunk.length - 1].end) + offset;
+        const text = chunk.map((w: any) => String(w.word || '')).join(' ').trim();
+        if (text) segments.push({ start, end: Math.max(start + 0.1, end), text });
+      }
+    }
+
+    const srt = buildSrtFromSegments(segments, clipStart, clipEnd);
+    const body = format === 'vtt'
+      ? `WEBVTT\n\n${srt.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')}`
+      : srt;
+
+    res.setHeader('Content-Type', format === 'vtt' ? 'text/vtt; charset=utf-8' : 'application/x-subrip; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${clipId}.${format}"`);
+    return res.status(200).send(body);
+  } catch (error: any) {
+    console.error(`[VideoRoute]: Subtitle export failed for ${clipId}:`, error);
+    return res.status(500).json({ error: 'Failed to export subtitles' });
+  }
+});
+
 router.get('/play/:clipId', async (req: Request, res: Response) => {
   const clipId = String(req.params.clipId);
   const playToken = typeof req.query.pt === 'string' ? req.query.pt : '';

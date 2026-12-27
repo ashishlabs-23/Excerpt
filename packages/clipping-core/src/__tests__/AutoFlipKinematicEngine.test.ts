@@ -159,4 +159,27 @@ describe('AutoFlipKinematicEngine (Google AutoFlip CVPR 2020)', () => {
     // Forehead protection ensures cropBox.y <= faceTop - minHeadroom
     expect(kf.y).toBeLessThanOrEqual(80 - minHeadroom);
   });
+
+  it('holds active speaker for >= minSpeakerSwitchHoldMs before switching inside a shot', () => {
+    const speakerA = { id: 'spkA', bbox: { x: 200, y: 200, width: 150, height: 150 }, confidence: 0.95 };
+    const speakerB = { id: 'spkB', bbox: { x: 1400, y: 200, width: 150, height: 150 }, confidence: 0.95 };
+
+    const frames: AutoFlipPerceptionFrame[] = [
+      { timestampMs: 0, faces: [{ ...speakerA, mar: 0.4, isSpeaking: true }, { ...speakerB, mar: 0.05 }] },
+      // Brief 500ms spike from B should NOT steal camera
+      { timestampMs: 400, faces: [{ ...speakerA, mar: 0.05 }, { ...speakerB, mar: 0.5, isSpeaking: true }] },
+      { timestampMs: 900, faces: [{ ...speakerA, mar: 0.05 }, { ...speakerB, mar: 0.5, isSpeaking: true }] },
+      // Sustained >= 1000ms speaking by B SHOULD switch camera
+      { timestampMs: 1500, faces: [{ ...speakerA, mar: 0.05 }, { ...speakerB, mar: 0.5, isSpeaking: true }] },
+    ];
+
+    const plan = AutoFlipKinematicEngine.planReframing(frames, 1920, 1080, {
+      minSpeakerSwitchHoldMs: 1000,
+    });
+
+    expect(plan.keyframes[0].targetSubjectId).toBe('spkA');
+    expect(plan.keyframes[1].targetSubjectId).toBe('spkA');
+    expect(plan.keyframes[2].targetSubjectId).toBe('spkA');
+    expect(plan.keyframes[3].targetSubjectId).toBe('spkB');
+  });
 });

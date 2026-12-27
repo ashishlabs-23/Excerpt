@@ -1124,6 +1124,13 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
             excludedZones,
             { minDuration: minClipDuration, maxDuration: maxClipDuration, targetDuration }
           );
+          if (Array.isArray(clips) && clips.length >= 3) {
+            try {
+              clips = await aiService.rerankFinalistsHeadToHead(clips as any, intent || 'viral');
+            } catch (rerankErr: any) {
+              console.warn(`[Worker]: Head-to-head rerank skipped: ${rerankErr.message}`);
+            }
+          }
         } catch (aiError: any) {
           recoveryReason = aiError.message;
           console.warn(`[Worker]: AI Detection jitter detected. Attempting transcript-guided fallback...`);
@@ -2380,6 +2387,9 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
         quality: rj.quality,
         caption_style: (clip as any)?.metadata?.caption_style || requestedCaptionStyle,
         captionPolicy: renderPlan.captionPolicy,
+        // Forward speaker tracking data to renderWorker when present
+        faceData: (clip as any)?.metadata?.face_data || (clip as any)?.faceData || (rawClip as any)?.face_data || null,
+        enableKinematicCrop: Boolean((clip as any)?.metadata?.face_data || (clip as any)?.faceData || (rawClip as any)?.face_data),
         // Phase E: Hook text for editorial hook card
         hookText: finalHook2,
       };

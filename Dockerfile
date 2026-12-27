@@ -5,7 +5,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg curl python3 python3-pip python3-venv \
     libgl1 libglib2.0-0 libsm6 libxext6 libxrender1 \
-    fontconfig fonts-dejavu-core fonts-noto-core fonts-noto-color-emoji \
+    fontconfig fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-mono fonts-noto-color-emoji \
     && fc-cache -fv \
     && rm -rf /var/lib/apt/lists/* \
     && pip3 install --no-cache-dir --break-system-packages opencv-python-headless==4.10.0.84 mediapipe==0.10.14 numpy==1.26.4 \

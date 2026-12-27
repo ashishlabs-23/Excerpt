@@ -134,4 +134,31 @@ describe('KineticCaptionGenerator', () => {
         // Check alignment is 2 and marginV is 1248
         expect(content).toContain(',2,80,80,1248,1');
     });
+
+    it('assigns distinct highlight colors per speaker when multiple speakers appear', () => {
+        const words = [
+            { start: 0.1, end: 0.6, word: 'Hello', speaker: 'S1' },
+            { start: 0.7, end: 1.2, word: 'There', speaker: 'S2' },
+        ];
+
+        generator.generateASS(words, tempOutputFile, 'submagic', 2.0);
+        const content = fs.readFileSync(tempOutputFile, 'utf-8');
+        const dialogueLines = content.split('\n').filter(l => l.startsWith('Dialogue:'));
+        expect(dialogueLines.length).toBe(2);
+        // S1 gets preset highlight (&H009948EC&), S2 gets cyan (&H00FFFF00&)
+        expect(dialogueLines[0]).toContain('&H009948EC&');
+        expect(dialogueLines[1]).toContain('&H00FFFF00&');
+    });
+
+    it('masks profanity only when censorProfanity option is enabled', () => {
+        expect(KineticCaptionGenerator.maskProfanity('fucking')).toBe('f******');
+        expect(KineticCaptionGenerator.maskProfanity('shit!')).toBe('s***!');
+        expect(KineticCaptionGenerator.maskProfanity('amazing')).toBe('amazing');
+
+        const words = [{ start: 0.1, end: 0.7, word: 'fucking' }];
+        generator.generateASS(words, tempOutputFile, 'submagic', 2.0, { censorProfanity: true });
+        const content = fs.readFileSync(tempOutputFile, 'utf-8');
+        expect(content).toContain('F******');
+        expect(content.toLowerCase()).not.toContain('fucking');
+    });
 });

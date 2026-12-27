@@ -45,6 +45,7 @@ export interface AutoFlipConfig {
   smoothingMode?: 'CUBIC_SPLINE' | 'ONE_EURO'; // default 'CUBIC_SPLINE' for offline pans; 'ONE_EURO' for adaptive low-latency tracking
   oneEuroMinCutoffHz?: number; // One Euro minimum cutoff frequency (default 1.0 Hz)
   oneEuroBeta?: number; // One Euro speed coefficient (default 0.007)
+  minSpeakerSwitchHoldMs?: number; // Hold active speaker before switching inside a shot (default 1000ms, Clips Kitty rule)
 }
 
 export interface AutoFlipKeyframe {
@@ -296,9 +297,12 @@ export class AutoFlipKinematicEngine {
     const rawTargets: Array<{ timestampMs: number; centerX: number; centerY: number; faceId?: string; faceTop?: number }> = [];
 
     let previousFaceId: string | undefined;
+    let candidateSpeakerId: string | undefined;
+    let candidateSpeakerSinceMs = -Infinity;
     let lastValidTarget: { centerX: number; centerY: number; faceId?: string; faceTop?: number } | null = null;
     let lastFaceTimestampMs = -Infinity;
     const maxOcclusionMs = config.maxOcclusionMs ?? 400;
+    const minSpeakerSwitchHoldMs = config.minSpeakerSwitchHoldMs ?? 1000;
 
     for (const frame of shot) {
       let target: { centerX: number; centerY: number; faceId?: string; faceTop?: number };
@@ -311,6 +315,35 @@ export class AutoFlipKinematicEngine {
         target = lastValidTarget;
       } else {
         target = this.calculateIdealTarget(frame, sourceWidth, sourceHeight, config, previousFaceId);
+        // Require a new speaker to hold focus for >= minSpeakerSwitchHoldMs before switching
+        // inside a continuous shot (prevents brief laughs/nods from stealing the camera).
+        if (
+          minSpeakerSwitchHoldMs > 0 &&
+          previousFaceId &&
+          target.faceId &&
+          target.faceId !== previousFaceId &&
+          frame.faces?.some(f => f.id === previousFaceId)
+        ) {
+          if (candidateSpeakerId !== target.faceId) {
+            candidateSpeakerId = target.faceId;
+            candidateSpeakerSinceMs = frame.timestampMs;
+          }
+          if (frame.timestampMs - candidateSpeakerSinceMs < minSpeakerSwitchHoldMs) {
+            const prevFace = frame.faces.find(f => f.id === previousFaceId)!;
+            target = {
+              centerX: prevFace.bbox.x + prevFace.bbox.width / 2,
+              centerY: prevFace.bbox.y + prevFace.bbox.height / 2,
+              faceId: prevFace.id,
+              faceTop: prevFace.bbox.y,
+            };
+          } else {
+            candidateSpeakerId = undefined;
+            candidateSpeakerSinceMs = -Infinity;
+          }
+        } else {
+          candidateSpeakerId = undefined;
+          candidateSpeakerSinceMs = -Infinity;
+        }
         if (frame.faces && frame.faces.length > 0) {
           lastValidTarget = target;
           lastFaceTimestampMs = frame.timestampMs;
