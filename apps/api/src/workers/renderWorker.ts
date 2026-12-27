@@ -443,6 +443,15 @@ export async function processRenderJob(renderJob: any) {
         generationMode,
         aspectRatio: is169 ? '16:9' : ((payload.aspectRatio as '9:16' | '1:1' | '16:9') || '9:16'),
         framingMode: effectiveFramingMode,
+        enableMicroSfx: payload.enableMicroSfx === true,
+        sfxCues: payload.enableMicroSfx === true
+          ? (Array.isArray(payload.sfxCues) && payload.sfxCues.length > 0
+            ? payload.sfxCues
+            : [
+                { file: 'whoosh_soft.wav', atMs: 0, volume: 0.22 },
+                ...(clipDurationSec > 3 ? [{ file: 'pop_subtle.wav', atMs: 1200, volume: 0.18 }] : []),
+              ])
+          : undefined,
       });
       cropMs = Date.now() - renderStart;
       captionMs = 0; // Unified into single pass

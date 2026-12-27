@@ -9,6 +9,25 @@ import { TelemetryCollector } from './TelemetryCollector';
 import { DownloadStrategy, DownloadAttempt } from './types';
 import { EnvProxyProvider } from './ProxyProvider';
 import { FormatResolver } from './FormatResolver';
+import { parseYtDlpHeatmap, HeatmapSegment } from './heatmapParser';
+
+function readHeatmapFromInfoJson(videoPath: string): HeatmapSegment[] | undefined {
+  const candidates = [
+    videoPath.replace(/\.[^/.]+$/, '') + '.info.json',
+    videoPath + '.info.json',
+  ];
+  for (const infoPath of candidates) {
+    try {
+      if (!fs.existsSync(infoPath)) continue;
+      const raw = JSON.parse(fs.readFileSync(infoPath, 'utf8'));
+      const parsed = parseYtDlpHeatmap(raw?.heatmap);
+      if (parsed.length > 0) return parsed;
+    } catch {
+      // Sidecar metadata is optional; never fail download on malformed info JSON.
+    }
+  }
+  return undefined;
+}
 
 export class DownloadIntelligenceEngine {
   private strategyManager = new StrategyManager();
@@ -236,7 +255,7 @@ export class DownloadIntelligenceEngine {
     outputPath: string,
     cookiePath: string | null,
     onProgress: (percent: number, speed: string, eta: string) => void
-  ): Promise<{ outputPath: string; command: string[], finalSpeedBps?: number }> {
+  ): Promise<{ outputPath: string; command: string[], finalSpeedBps?: number; heatmap?: HeatmapSegment[] }> {
     return new Promise((resolve, reject) => {
       const cap = Number(strategy.resolutionCap) || 1080;
       const formatResolution = FormatResolver.resolve([], cap);
@@ -402,7 +421,7 @@ export class DownloadIntelligenceEngine {
             return reject(err);
           }
           if (fs.existsSync(outputPath)) {
-            return resolve({ outputPath, command, finalSpeedBps: lastSpeedBps });
+            return resolve({ outputPath, command, finalSpeedBps: lastSpeedBps, heatmap: readHeatmapFromInfoJson(outputPath) });
           }
           const rawMessage = [stderrStr, stdoutStr, `Exited with code ${code} signal ${signal}`].filter(Boolean).join('\n');
           const err = new Error(rawMessage);
@@ -422,9 +441,9 @@ export class DownloadIntelligenceEngine {
             const matchPath = path.join(dir, matches[0].name);
             try {
               fs.renameSync(matchPath, outputPath);
-              return resolve({ outputPath, command, finalSpeedBps: lastSpeedBps });
+              return resolve({ outputPath, command, finalSpeedBps: lastSpeedBps, heatmap: readHeatmapFromInfoJson(outputPath) });
             } catch {
-              return resolve({ outputPath: matchPath, command, finalSpeedBps: lastSpeedBps });
+              return resolve({ outputPath: matchPath, command, finalSpeedBps: lastSpeedBps, heatmap: readHeatmapFromInfoJson(matchPath) });
             }
           } else {
             const err = new Error(`File not found at ${outputPath}`);
@@ -433,7 +452,7 @@ export class DownloadIntelligenceEngine {
           }
         }
 
-        resolve({ outputPath, command, finalSpeedBps: lastSpeedBps });
+        resolve({ outputPath, command, finalSpeedBps: lastSpeedBps, heatmap: readHeatmapFromInfoJson(outputPath) });
       });
 
 
