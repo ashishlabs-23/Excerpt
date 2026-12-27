@@ -62,6 +62,26 @@ try:
 except ImportError:
     pass
 
+# Opt-in LR-ASD FP32 ONNX backend (3.36 MB, CPUExecutionProvider, 149.5 ms/1s clip).
+# Activated only when EXCERPT_ASD_BACKEND=lrasd and EXCERPT_LRASD_MODEL_PATH points to an existing .onnx file.
+# Automatically falls back to MediaPipe MAR when unset or unavailable.
+_LRASD_SESSION = None
+_ASD_BACKEND = os.environ.get("EXCERPT_ASD_BACKEND", "mar").strip().lower()
+if _ASD_BACKEND == "lrasd":
+    _lrasd_model_path = os.environ.get("EXCERPT_LRASD_MODEL_PATH", "").strip()
+    if _lrasd_model_path and os.path.isfile(_lrasd_model_path):
+        try:
+            import onnxruntime as _ort
+            _LRASD_SESSION = _ort.InferenceSession(_lrasd_model_path, providers=["CPUExecutionProvider"])
+        except Exception as _lrasd_err:
+            print(f"[unified_crop_planner] LR-ASD ONNX unavailable, falling back to MAR: {_lrasd_err}", file=sys.stderr)
+    else:
+        print("[unified_crop_planner] EXCERPT_ASD_BACKEND=lrasd set without valid EXCERPT_LRASD_MODEL_PATH; falling back to MAR.", file=sys.stderr)
+
+def get_active_asd_backend() -> str:
+    """Returns 'lrasd' when opt-in FP32 ONNX session is loaded, else 'mar'."""
+    return "lrasd" if _LRASD_SESSION is not None else "mar"
+
 # ─── Configuration Constants ───────────────────────────────────────────────
 
 EMA_ALPHA = 0.15

@@ -12,7 +12,7 @@ const nextConfig = {
   reactStrictMode: true,
   productionBrowserSourceMaps: false,
   poweredByHeader: false,
-  transpilePackages: ['framer-motion'],
+  transpilePackages: ['framer-motion', '@excerpt/clipping-core'],
   experimental: {
     esmExternals: 'loose',
   },

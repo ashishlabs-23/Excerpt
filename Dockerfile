@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fontconfig fonts-dejavu-core fonts-noto-core fonts-noto-cjk fonts-noto-mono fonts-noto-color-emoji \
     && fc-cache -fv \
     && rm -rf /var/lib/apt/lists/* \
-    && pip3 install --no-cache-dir --break-system-packages opencv-python-headless==4.10.0.84 mediapipe==0.10.14 numpy==1.26.4 \
+    && pip3 install --no-cache-dir --break-system-packages opencv-python-headless==4.10.0.84 mediapipe==0.10.21 numpy==1.26.4 \
     && curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
     && chmod a+rx /usr/local/bin/yt-dlp \
     && mkdir -p /opt/opencv-data \
@@ -23,7 +23,7 @@ COPY packages/clipping-core/package*.json ./packages/clipping-core/
 RUN npm install
 COPY apps/api ./apps/api
 COPY packages/clipping-core ./packages/clipping-core
-RUN npm run build -w apps/api
+RUN npm run build -w packages/clipping-core && npm run build -w apps/api
 
 # Frontend Build
 FROM base AS web-builder
@@ -43,7 +43,7 @@ COPY packages/clipping-core/package*.json ./packages/clipping-core/
 RUN npm install
 COPY apps/web ./apps/web
 COPY packages/clipping-core ./packages/clipping-core
-RUN npm run build -w apps/web
+RUN npm run build -w packages/clipping-core && npm run build -w apps/web
 
 # API Production Image
 FROM base AS api-prod
