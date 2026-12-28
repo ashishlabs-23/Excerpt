@@ -387,7 +387,7 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
 
   const handleCopyHookPack = useCallback(async () => {
     const title = (clipMeta?.title || 'Viral Clip').trim();
-    const hook = (clipMeta?.hook || '').trim();
+    const hook = (clipMeta?.hookText || '').trim();
     const text = [title, hook, '#shorts #reels #viral'].filter(Boolean).join('\n\n');
     try {
       await navigator.clipboard.writeText(text);
