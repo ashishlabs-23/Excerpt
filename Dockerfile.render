@@ -30,7 +30,7 @@ COPY packages/clipping-core/package*.json ./packages/clipping-core/
 RUN npm ci
 COPY apps/api ./apps/api
 COPY packages/clipping-core ./packages/clipping-core
-RUN npm run build -w packages/clipping-core && npm run build -w apps/api && npm prune --omit=dev
+RUN node tools/tsc.js --build packages/clipping-core apps/api && npm prune --omit=dev
 
 # API Production Image
 FROM base AS api-prod
