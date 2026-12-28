@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AuthProvider } from "@/components/AuthProvider";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -7,7 +7,11 @@ export const metadata: Metadata = {
   title: "Excerpt | Premium AI Video Clipping",
   description: "Transform long videos into premium viral clips with AI.",
   keywords: ["AI video editing", "viral clips", "video automation", "short form video"],
-  viewport: { width: "device-width", initialScale: 1 },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({

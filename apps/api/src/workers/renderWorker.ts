@@ -31,6 +31,7 @@ import { firebaseDb } from '../services/firebaseService';
 import { JobFinalizerService } from '../services/render/JobFinalizerService';
 import { StorageCapacityManager, storageCapacityManager } from '../services/StorageCapacityManager';
 import { KinematicCropService } from '../services/media/KinematicCropService';
+import { fetchPexelsVerticalClip } from '../services/media/StockBRollService';
 import { getFormatProfile, StrategyArena, buildDeliveryReceipt, StrategyArenaResult } from '@excerpt/clipping-core';
 
 const PHASE_E_BROLL_ENABLED = process.env.ENABLE_PHASE_E_BROLL === 'true';
@@ -424,6 +425,24 @@ export async function processRenderJob(renderJob: any) {
           }
         } catch (phaseEErr: any) {
           console.warn(`[RenderWorker]: Phase E non-fatal B-Roll prep warning: ${phaseEErr.message}`);
+        }
+      }
+
+      // Opt-in free Pexels vertical stock B-roll (dormant unless enableStockBRoll === true && PEXELS_API_KEY is set)
+      if (payload.enableStockBRoll === true && process.env.PEXELS_API_KEY && renderedClips.length === 0) {
+        try {
+          const brollQuery = String(payload.stockBRollQuery || hookText || payload.title || '').trim();
+          const brollOutPath = path.join(path.dirname(outputPath), `stock-broll-${clipId}.mp4`);
+          const fetched = brollQuery ? await fetchPexelsVerticalClip(brollQuery, brollOutPath) : null;
+          if (fetched) {
+            renderedClips.push({
+              videoPath: fetched.videoPath,
+              startSec: Math.min(2, Math.max(0.5, clipDurationSec / 3)),
+              durationSec: Math.min(4, fetched.durationSec, Math.max(1.5, clipDurationSec / 2)),
+            });
+          }
+        } catch (brollErr: any) {
+          console.warn(`[RenderWorker]: Optional stock B-roll skipped: ${brollErr.message}`);
         }
       }
 

@@ -953,7 +953,8 @@ export class RetentionService {
         const { activeJobIds } = await this.resolveActiveWorkloads(supabase);
         const context: EligibilityContext = {
           activeJobIds: new Set(activeJobIds),
-          activeClipProjectIds: new Set<string>(),   // TODO: load from ClipProject table when built
+          // Reuse activeJobIds so active jobs' project artifacts are protected without an extra DB query
+          activeClipProjectIds: new Set(activeJobIds),
           pendingPublicationClipIds: new Set<string>(),
         };
 
