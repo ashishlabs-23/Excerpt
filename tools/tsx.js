@@ -33,7 +33,9 @@ if (tsxBin) {
   });
 } else {
   const isWin = process.platform === 'win32';
-  result = spawnSync(isWin ? 'npx.cmd' : 'npx', ['tsx', ...process.argv.slice(2)], {
+  const rawArgs = ['tsx', ...process.argv.slice(2)];
+  const safeArgs = isWin ? rawArgs.map(a => (/\s/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)) : rawArgs;
+  result = spawnSync(isWin ? 'npx.cmd' : 'npx', safeArgs, {
     stdio: 'inherit',
     env,
     shell: isWin,

@@ -69,6 +69,7 @@ export class FormatResolver {
     // Case 1: Catalog has >= 1080p
     if (has1080p && resolutionCap >= 1080) {
       const selector = [
+        'bestvideo[height<=1080][height>=1080][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]',
         'bestvideo[height<=1080][height>=1080][ext=mp4]+bestaudio[ext=m4a]',
         'bestvideo[height<=1080][height>=1080]+bestaudio',
         'best[protocol^=m3u8][height<=1080][height>=1080]',
@@ -90,6 +91,7 @@ export class FormatResolver {
     if (has720p) {
       const cap = Math.min(resolutionCap, 1080);
       const selector = [
+        `bestvideo[height<=${cap}][height>=720][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]`,
         `bestvideo[height<=${cap}][height>=720][ext=mp4]+bestaudio[ext=m4a]`,
         `bestvideo[height<=${cap}][height>=720]+bestaudio`,
         `best[protocol^=m3u8][height<=${cap}][height>=720]`,
@@ -127,6 +129,8 @@ export class FormatResolver {
     // Fallback if format probing didn't return heights: enforce HD floor first, then best
     const cap = Math.min(resolutionCap, 1080);
     const defaultSelector = [
+      `bestvideo[height<=${cap}][height>=1080][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]`,
+      `bestvideo[height<=${cap}][height>=720][vcodec^=avc1][ext=mp4]+bestaudio[ext=m4a]`,
       `bestvideo[height<=${cap}][height>=1080]+bestaudio`,
       `bestvideo[height<=${cap}][height>=720]+bestaudio`,
       `best[protocol^=m3u8][height<=${cap}][height>=720]`,
