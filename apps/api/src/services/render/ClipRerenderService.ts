@@ -20,6 +20,9 @@ export interface StageScopedRerenderRequest {
   captionYPercent?: number;
   captionWords?: Array<{ word: string; start: number; end: number }>;
   speakerFocusId?: string;
+  enableVoiceDenoise?: boolean;
+  enableMicroSfx?: boolean;
+  censorProfanity?: boolean;
 }
 
 export interface StageScopedRerenderResult {
@@ -116,6 +119,10 @@ export class ClipRerenderService {
       captionPosition: req.captionPosition || 'bottom',
       captionYPercent: req.captionYPercent,
       words: req.captionWords || clip.metadata?.words || [],
+      ...(req.captionWords ? {} : { wordsAreAbsolute: true }),
+      ...(typeof req.enableVoiceDenoise === 'boolean' ? { enableVoiceDenoise: req.enableVoiceDenoise } : {}),
+      ...(typeof req.enableMicroSfx === 'boolean' ? { enableMicroSfx: req.enableMicroSfx } : {}),
+      ...(typeof req.censorProfanity === 'boolean' ? { censorProfanity: req.censorProfanity } : {}),
       speakerFocusId: req.speakerFocusId,
       perceptionStorageKey: cachedSnapshot ? perceptionKey : null,
       stageScopedRerender: true,
@@ -124,7 +131,18 @@ export class ClipRerenderService {
     };
 
     try {
-      await this.db.getSupabase().from('render_jobs').insert({
+      const { error: insertErr } = await this.db.getSupabase().from('render_jobs').insert({
+        id: renderJobId,
+        job_id: jobId,
+        clip_id: req.clipId,
+        status: 'pending',
+        payload,
+      });
+      if (insertErr) {
+        throw insertErr;
+      }
+    } catch {
+      firebaseDb.createRenderJob({
         id: renderJobId,
         job_id: jobId,
         clip_id: req.clipId,
@@ -132,19 +150,6 @@ export class ClipRerenderService {
         status: 'pending',
         payload,
       });
-    } catch {
-      const queue: any = firebaseDb.readQueue();
-      if (!queue.render_jobs || Array.isArray(queue.render_jobs)) queue.render_jobs = {};
-      queue.render_jobs[renderJobId] = {
-        id: renderJobId,
-        job_id: jobId,
-        clip_id: req.clipId,
-        user_id: req.userId,
-        status: 'pending',
-        payload,
-        created_at: new Date().toISOString(),
-      };
-      firebaseDb.writeQueue(queue);
     }
 
     return {

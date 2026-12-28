@@ -30,6 +30,7 @@ import argparse
 import json
 import os
 import sys
+import wave
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple
 from collections import Counter
@@ -299,6 +300,8 @@ class UnifiedTrackManager:
                 track['cx'] = track['cx'] * 0.4 + det['cx'] * 0.6
                 track['cy'] = track['cy'] * 0.4 + det['cy'] * 0.6
                 track['area'] = det['area']
+                if 'bbox' in det:
+                    track['bbox'] = det['bbox']
                 track['mar_activity'] = track['mar_activity'] * 0.6 + mar * 0.4
                 track['lost_frames'] = 0
                 track['tracking_confidence'] = min(1.0, track['tracking_confidence'] + 0.1)
@@ -325,6 +328,8 @@ class UnifiedTrackManager:
                 'lost_frames': 0,
                 'tracking_confidence': 0.8
             }
+            if 'bbox' in det:
+                new_track['bbox'] = det['bbox']
             self.tracks[self.next_id] = new_track
             current_tracks.append(new_track)
             self.next_id += 1
@@ -413,6 +418,12 @@ def detect_faces_mesh(image: np.ndarray, mesh_detector) -> Tuple[List[Dict], Lis
             "cy": float(np.clip(cy, 0, 1)),
             "area": float(area),
             "confidence": 0.9,
+            "bbox": [
+                float(np.clip(x_min, 0, 1)),
+                float(np.clip(y_min, 0, 1)),
+                float(np.clip(x_max, 0, 1)),
+                float(np.clip(y_max, 0, 1)),
+            ],
         })
         mars.append(compute_mar(lm, h, w))
 
@@ -432,11 +443,16 @@ def detect_faces_mediapipe(image: np.ndarray, detector) -> Tuple[List[Dict], Lis
         bb = d.location_data.relative_bounding_box
         cx = bb.xmin + bb.width / 2
         cy = bb.ymin + bb.height / 2
+        x_min = float(np.clip(bb.xmin, 0, 1))
+        y_min = float(np.clip(bb.ymin, 0, 1))
+        x_max = float(np.clip(bb.xmin + bb.width, 0, 1))
+        y_max = float(np.clip(bb.ymin + bb.height, 0, 1))
         faces.append({
             "cx": float(np.clip(cx, 0, 1)),
             "cy": float(np.clip(cy, 0, 1)),
             "area": float(bb.width * bb.height),
             "confidence": float(d.score[0]),
+            "bbox": [x_min, y_min, x_max, y_max],
         })
 
     return faces, [0.0] * len(faces)
@@ -453,11 +469,16 @@ def detect_faces_haar(image: np.ndarray, classifier) -> Tuple[List[Dict], List[f
     h, w = image.shape[:2]
     faces = []
     for (x, y, fw, fh) in rects:
+        x_min = float(np.clip(x / w, 0, 1))
+        y_min = float(np.clip(y / h, 0, 1))
+        x_max = float(np.clip((x + fw) / w, 0, 1))
+        y_max = float(np.clip((y + fh) / h, 0, 1))
         faces.append({
             "cx": float((x + fw / 2) / w),
             "cy": float((y + fh / 2) / h),
             "area": float((fw * fh) / (w * h)),
             "confidence": 0.6,
+            "bbox": [x_min, y_min, x_max, y_max],
         })
 
     return faces, [0.0] * len(faces)
@@ -595,9 +616,241 @@ def detect_action_centroid(image: np.ndarray, prev_gray: Optional[np.ndarray]) -
         return None
 
 
+# ─── Opt-In LR-ASD ONNX Inference Helpers ───────────────────────────────────
+
+def _extract_face_crop_112(gray: np.ndarray, face_or_track: Dict) -> np.ndarray:
+    """Extract a 112x112 uint8 grayscale face crop from a frame."""
+    h, w = gray.shape[:2]
+    bbox = face_or_track.get("bbox")
+    if isinstance(bbox, (list, tuple)) and len(bbox) >= 4:
+        x1, y1, x2, y2 = float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])
+    else:
+        side = max(0.08, float(np.sqrt(max(1e-4, float(face_or_track.get("area", 0.04))))))
+        cx = float(face_or_track.get("cx", 0.5))
+        cy = float(face_or_track.get("cy", 0.5))
+        x1, y1, x2, y2 = cx - side / 2.0, cy - side / 2.0, cx + side / 2.0, cy + side / 2.0
+
+    ix1 = max(0, min(w - 1, int(round(x1 * w))))
+    iy1 = max(0, min(h - 1, int(round(y1 * h))))
+    ix2 = max(ix1 + 1, min(w, int(round(x2 * w))))
+    iy2 = max(iy1 + 1, min(h, int(round(y2 * h))))
+    crop = gray[iy1:iy2, ix1:ix2]
+    if crop.size == 0:
+        return np.zeros((112, 112), dtype=np.uint8)
+    if crop.shape[0] != 112 or crop.shape[1] != 112:
+        return cv2.resize(crop, (112, 112), interpolation=cv2.INTER_AREA).astype(np.uint8)
+    return crop.astype(np.uint8)
+
+
+def _extract_wav_audio_features(audio_path: Optional[Path]) -> Optional[np.ndarray]:
+    """Decode optional PCM WAV into 10ms 13-dim log-spectral features; returns None if unavailable."""
+    if audio_path is None:
+        return None
+    p = Path(audio_path)
+    if not p.is_file():
+        return None
+    try:
+        with wave.open(str(p), "rb") as wf:
+            n_channels = wf.getnchannels()
+            sampwidth = wf.getsampwidth()
+            framerate = wf.getframerate()
+            n_frames = wf.getnframes()
+            if framerate <= 0 or n_frames <= 0 or sampwidth not in (1, 2, 4):
+                return None
+            raw_bytes = wf.readframes(n_frames)
+
+        if sampwidth == 1:
+            samples = (np.frombuffer(raw_bytes, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+        elif sampwidth == 2:
+            samples = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+        else:
+            samples = np.frombuffer(raw_bytes, dtype=np.int32).astype(np.float32) / 2147483648.0
+
+        if n_channels > 1:
+            samples = samples.reshape(-1, n_channels).mean(axis=1)
+
+        step = max(1, int(round(framerate * 0.01)))
+        win = max(step, int(round(framerate * 0.025)))
+        if samples.size < win:
+            samples = np.pad(samples, (0, win - samples.size))
+
+        hann = np.hanning(win).astype(np.float32)
+        n_fft_bins = win // 2 + 1
+        band_edges = np.unique(np.round(np.geomspace(1, max(14, n_fft_bins), 14)).astype(int))
+        if len(band_edges) < 14:
+            band_edges = np.linspace(0, n_fft_bins, 14, dtype=int)
+
+        frames_feats = []
+        for start in range(0, max(1, samples.size - win + 1), step):
+            seg = samples[start : start + win]
+            if seg.size < win:
+                seg = np.pad(seg, (0, win - seg.size))
+            spec = np.abs(np.fft.rfft(seg * hann)) ** 2
+            vec = np.zeros((13,), dtype=np.float32)
+            for b in range(13):
+                lo = int(band_edges[b])
+                hi = max(lo + 1, int(band_edges[b + 1]))
+                vec[b] = float(np.log1p(np.mean(spec[lo:hi])))
+            frames_feats.append(vec)
+        return np.stack(frames_feats, axis=0).astype(np.float32) if frames_feats else None
+    except Exception:
+        return None
+
+
+def run_lrasd_window_inference(
+    session,
+    visual_gray_crops: List[np.ndarray],
+    audio_mfcc: Optional[np.ndarray] = None,
+) -> float:
+    """Run FP32 ONNX LR-ASD inference over a track window and return speaking probability in [0, 1]."""
+    if session is None or not visual_gray_crops:
+        return 0.0
+
+    norm_crops: List[np.ndarray] = []
+    for crop in visual_gray_crops:
+        arr = np.asarray(crop)
+        if arr.ndim == 3:
+            arr = cv2.cvtColor(arr, cv2.COLOR_BGR2GRAY)
+        if arr.shape[:2] != (112, 112):
+            arr = cv2.resize(arr, (112, 112), interpolation=cv2.INTER_AREA)
+        if arr.dtype == np.uint8 or float(np.max(arr)) > 1.5:
+            arr_f = (arr.astype(np.float32) - 127.5) / 128.0
+        else:
+            arr_f = arr.astype(np.float32)
+        norm_crops.append(arr_f)
+
+    inputs_meta = session.get_inputs()
+    feed_dict: Dict[str, np.ndarray] = {}
+    visual_t = len(norm_crops)
+
+    for inp in inputs_meta:
+        name = inp.name
+        name_lower = (name or "").lower()
+        shape = list(getattr(inp, "shape", []) or [])
+        rank = len(shape)
+
+        is_visual = rank >= 4 or any(k in name_lower for k in ("vis", "video", "face", "img"))
+        is_audio = (not is_visual) and (
+            rank == 3
+            or (rank >= 2 and shape[-1] == 13)
+            or any(k in name_lower for k in ("aud", "mfcc"))
+        )
+
+        if is_visual:
+            static_t = None
+            if rank == 5:
+                if shape[1] == 1 and isinstance(shape[2], int) and shape[2] > 0:
+                    static_t = shape[2]
+                elif isinstance(shape[1], int) and shape[1] > 1:
+                    static_t = shape[1]
+            elif rank >= 4 and len(shape) > 1 and isinstance(shape[1], int) and shape[1] > 0:
+                static_t = shape[1]
+
+            target_t = static_t if static_t is not None else len(norm_crops)
+            visual_t = target_t
+            if len(norm_crops) < target_t:
+                aligned = norm_crops + [norm_crops[-1]] * (target_t - len(norm_crops))
+            else:
+                aligned = norm_crops[:target_t]
+            crops_arr = np.stack(aligned, axis=0).astype(np.float32)
+
+            if rank == 5:
+                if shape[1] == 1:
+                    vis_tensor = crops_arr[np.newaxis, np.newaxis, :, :, :]
+                else:
+                    vis_tensor = crops_arr[np.newaxis, :, np.newaxis, :, :]
+            else:
+                vis_tensor = crops_arr[np.newaxis, :, :, :]
+            feed_dict[name] = vis_tensor.astype(np.float32)
+        elif is_audio:
+            static_at = shape[1] if (len(shape) > 1 and isinstance(shape[1], int) and shape[1] > 0) else None
+            target_at = static_at if static_at is not None else (4 * visual_t)
+            feat_dim = shape[-1] if (len(shape) >= 2 and isinstance(shape[-1], int) and shape[-1] > 0) else 13
+
+            if audio_mfcc is not None and np.asarray(audio_mfcc).size > 0:
+                aud = np.asarray(audio_mfcc, dtype=np.float32)
+                if aud.ndim == 3:
+                    aud = aud[0]
+                if aud.ndim == 1:
+                    aud = aud.reshape(1, -1)
+                if aud.shape[1] < feat_dim:
+                    aud = np.pad(aud, ((0, 0), (0, feat_dim - aud.shape[1])))
+                elif aud.shape[1] > feat_dim:
+                    aud = aud[:, :feat_dim]
+                if aud.shape[0] < target_at:
+                    aud = np.pad(aud, ((0, target_at - aud.shape[0]), (0, 0)))
+                elif aud.shape[0] > target_at:
+                    aud = aud[:target_at, :]
+                aud_tensor = aud[np.newaxis, :, :].astype(np.float32)
+            else:
+                aud_tensor = np.zeros((1, target_at, feat_dim), dtype=np.float32)
+            feed_dict[name] = aud_tensor
+
+    outputs = session.run(None, feed_dict)
+    raw = np.asarray(outputs[0], dtype=np.float32).reshape(-1)
+    if raw.size == 0 or not np.all(np.isfinite(raw)):
+        raise ValueError("LR-ASD ONNX returned empty or non-finite output.")
+
+    if bool(np.all((raw >= 0.0) & (raw <= 1.0))):
+        score = float(np.mean(raw))
+    else:
+        probs = 1.0 / (1.0 + np.exp(-np.clip(raw, -20.0, 20.0)))
+        score = float(np.mean(probs))
+    return float(np.clip(score, 0.0, 1.0))
+
+
+def score_tracks_lrasd(
+    track_crops_by_id: Dict[int, List[Tuple[int, float, np.ndarray]]],
+    audio_path: Optional[Path] = None,
+    session=None,
+) -> Dict[int, Dict[int, float]]:
+    """Score tracked face crop sequences using the opt-in LR-ASD ONNX session."""
+    active_session = session if session is not None else _LRASD_SESSION
+    if active_session is None or not track_crops_by_id:
+        return {}
+
+    win_t = 25
+    for inp in active_session.get_inputs():
+        shape = list(getattr(inp, "shape", []) or [])
+        rank = len(shape)
+        if rank == 5 and shape[1] == 1 and isinstance(shape[2], int) and shape[2] > 0:
+            win_t = shape[2]
+            break
+        if rank == 4 and len(shape) > 1 and isinstance(shape[1], int) and shape[1] > 0:
+            win_t = shape[1]
+            break
+
+    full_audio_feats = _extract_wav_audio_features(audio_path)
+    scores_by_track: Dict[int, Dict[int, float]] = {}
+
+    for track_id, entries in track_crops_by_id.items():
+        if not entries:
+            continue
+        track_scores: Dict[int, float] = {}
+        for start_i in range(0, len(entries), win_t):
+            chunk = entries[start_i : start_i + win_t]
+            crops = [item[2] for item in chunk]
+            aud_slice = None
+            if full_audio_feats is not None:
+                a_start = max(0, int(round(chunk[0][1] * 100.0)))
+                a_len = 4 * win_t
+                aud_slice = full_audio_feats[a_start : a_start + a_len]
+            score = run_lrasd_window_inference(active_session, crops, audio_mfcc=aud_slice)
+            for item in chunk:
+                track_scores[item[0]] = score
+        scores_by_track[track_id] = track_scores
+
+    return scores_by_track
+
+
 # ─── Main Pipeline ──────────────────────────────────────────────────────────
 
-def generate_crop_plan(frame_dir: Path, duration: float, output_path: Optional[Path] = None) -> Dict:
+def generate_crop_plan(
+    frame_dir: Path,
+    duration: float,
+    output_path: Optional[Path] = None,
+    audio_path: Optional[Path] = None,
+) -> Dict:
     frame_paths = sorted([
         p for p in frame_dir.iterdir()
         if p.suffix.lower() in {".pgm", ".png", ".jpg", ".jpeg"}
@@ -658,26 +911,19 @@ def generate_crop_plan(frame_dir: Path, duration: float, output_path: Optional[P
     detect_count = 0
     total_confidence = 0.0
     prev_gray = None
+    lrasd_active = _LRASD_SESSION is not None
+    track_crops_by_id: Dict[int, List[Tuple[int, float, np.ndarray]]] = {}
+    frame_records: List[Dict] = []
 
     for idx, fpath in enumerate(frame_paths):
+        time_sec = round((duration * idx) / total_frames, 3)
         # Support Windows Unicode paths safely via np.fromfile
         try:
             image = cv2.imdecode(np.fromfile(str(fpath), dtype=np.uint8), cv2.IMREAD_COLOR)
         except Exception:
             image = None
         if image is None:
-            x, y = tracker_smooth.update(False, 0, 0)
-            frames_data.append({
-                "index": idx,
-                "time": round((duration * idx) / total_frames, 3),
-                "layout": "single",
-                "regions": [{
-                    "slot": "single",
-                    "x": round(x, 4),
-                    "y": round(y, 4),
-                    "confidence": 0.0,
-                }],
-            })
+            frame_records.append({"kind": "missing", "index": idx, "time": time_sec})
             content_types.append('mixed')
             continue
 
@@ -713,16 +959,107 @@ def generate_crop_plan(frame_dir: Path, duration: float, output_path: Optional[P
         frame_type = classify_frame(faces, quads, text_density)
         content_types.append(frame_type)
 
-        # ── Unified Tracking & Planning ──
+        # ── Unified Tracking & Snapshots ──
         current_tracks = track_manager.update(faces, mars)
-        time_sec = round((duration * idx) / total_frames, 3)
-        
-        # Determine base layout using Scene Planner
-        plan = scene_planner.plan(current_tracks, frame_type, time_sec)
-        
+        track_snapshots = [
+            {
+                "track_id": t["track_id"],
+                "cx": t["cx"],
+                "cy": t["cy"],
+                "area": t["area"],
+                "tracking_confidence": t["tracking_confidence"],
+                "mar_activity": t["mar_activity"],
+            }
+            for t in current_tracks
+        ]
+
+        # Memory invariant: buffer 112x112 grayscale face crops ONLY when LR-ASD ONNX is active
+        if lrasd_active:
+            for t in current_tracks:
+                if t.get("lost_frames", 0) == 0:
+                    crop_112 = _extract_face_crop_112(gray, t)
+                    track_crops_by_id.setdefault(t["track_id"], []).append((idx, time_sec, crop_112))
+
+        has_active_track = any(t["tracking_confidence"] > 0.3 for t in track_snapshots)
+        action_pt = None
+        best_quad = None
+        if not has_active_track:
+            if len(person_boxes) < 2:
+                action_pt = detect_action_centroid(image, prev_gray)
+                if action_pt is None and quads:
+                    best_quad = max(quads, key=lambda q: q['area'])
+
+        frame_records.append({
+            "kind": "frame",
+            "index": idx,
+            "time": time_sec,
+            "frame_type": frame_type,
+            "tracks": track_snapshots,
+            "person_boxes": person_boxes if not has_active_track else [],
+            "action_pt": action_pt,
+            "best_quad": best_quad,
+        })
+
+        prev_gray = gray
+
+    # ── Cleanup ──
+    if mesh_detector is not None and hasattr(mesh_detector, 'close'):
+        mesh_detector.close()
+    if mp_detector is not None and hasattr(mp_detector, 'close'):
+        mp_detector.close()
+
+    # ── Opt-In LR-ASD Scoring Pass ──
+    asd_fallback_used = False
+    if lrasd_active and track_crops_by_id:
+        try:
+            lrasd_scores_by_track = score_tracks_lrasd(
+                track_crops_by_id,
+                audio_path=audio_path,
+                session=_LRASD_SESSION,
+            )
+            if lrasd_scores_by_track:
+                for rec in frame_records:
+                    if rec["kind"] != "frame":
+                        continue
+                    f_idx = rec["index"]
+                    for snap in rec["tracks"]:
+                        tid = snap["track_id"]
+                        if tid in lrasd_scores_by_track and f_idx in lrasd_scores_by_track[tid]:
+                            snap["mar_activity"] = float(lrasd_scores_by_track[tid][f_idx])
+                for tid, score_map in lrasd_scores_by_track.items():
+                    if tid in track_manager.tracks and score_map:
+                        track_manager.tracks[tid]["mar_activity"] = float(np.mean(list(score_map.values())))
+        except Exception as lrasd_err:
+            asd_fallback_used = True
+            print(
+                f"[unified_crop_planner] LR-ASD inference failed, falling back to MAR: {lrasd_err}",
+                file=sys.stderr,
+            )
+
+    # ── Pass 2: Scene Planning & Smoothing over Snapshots ──
+    for rec in frame_records:
+        if rec["kind"] == "missing":
+            x, y = tracker_smooth.update(False, 0, 0)
+            frames_data.append({
+                "index": rec["index"],
+                "time": rec["time"],
+                "layout": "single",
+                "regions": [{
+                    "slot": "single",
+                    "x": round(x, 4),
+                    "y": round(y, 4),
+                    "confidence": 0.0,
+                }],
+            })
+            continue
+
+        plan = scene_planner.plan(rec["tracks"], rec["frame_type"], rec["time"])
+
         # Generic single fallback (Sports / No Faces)
         if plan["layout"] == "single" and not plan["regions"]:
-            # Fallback logic to SmoothTracker
+            person_boxes = rec["person_boxes"]
+            action_pt = rec["action_pt"]
+            best_q = rec["best_quad"]
             if len(person_boxes) >= 2:
                 detect_count += 1
                 conf = 0.95
@@ -734,48 +1071,36 @@ def generate_crop_plan(frame_dir: Path, duration: float, output_path: Optional[P
                 raw_x = (x_min + x_max) / 2.0
                 raw_y = (y_min + y_max) / 2.0
                 x, y = tracker_smooth.update(True, raw_x, raw_y)
+            elif action_pt is not None:
+                detect_count += 1
+                raw_x, raw_y = action_pt
+                x, y = tracker_smooth.update(True, raw_x, raw_y)
+                conf = 0.4
+            elif best_q is not None:
+                x, y = tracker_smooth.update(True, best_q['cx'], best_q['cy'])
+                conf = 0.3
             else:
-                action_pt = detect_action_centroid(image, prev_gray)
-                if action_pt is not None:
-                    detect_count += 1
-                    raw_x, raw_y = action_pt
-                    x, y = tracker_smooth.update(True, raw_x, raw_y)
-                    conf = 0.4
-                elif quads:
-                    best_q = max(quads, key=lambda q: q['area'])
-                    x, y = tracker_smooth.update(True, best_q['cx'], best_q['cy'])
-                    conf = 0.3
-                else:
-                    x, y = tracker_smooth.update(False, 0, 0)
-                    conf = 0.0
-            
+                x, y = tracker_smooth.update(False, 0, 0)
+                conf = 0.0
+
             plan["regions"].append({
                 "slot": "single",
                 "x": round(x, 4),
                 "y": round(y, 4),
-                "confidence": round(conf, 4)
+                "confidence": round(conf, 4),
             })
         else:
             detect_count += 1
             total_confidence += max([r.get("confidence", 0) for r in plan["regions"]] + [0])
-            # Update generic tracker to follow the primary region just in case
             if plan["regions"]:
                 tracker_smooth.update(True, plan["regions"][0]["x"], plan["regions"][0]["y"])
 
-        prev_gray = gray
-
         frames_data.append({
-            "index": idx,
-            "time": time_sec,
+            "index": rec["index"],
+            "time": rec["time"],
             "layout": plan["layout"],
-            "regions": plan["regions"]
+            "regions": plan["regions"],
         })
-
-    # ── Cleanup ──
-    if mesh_detector is not None and hasattr(mesh_detector, 'close'):
-        mesh_detector.close()
-    if mp_detector is not None and hasattr(mp_detector, 'close'):
-        mp_detector.close()
 
     # ── Determine dominant content type ──
     type_counts = Counter(content_types)
@@ -820,6 +1145,8 @@ def generate_crop_plan(frame_dir: Path, duration: float, output_path: Optional[P
             "dead_zone": DEAD_ZONE_THRESHOLD,
             "mar_speaker_detection": backend_name == "face_mesh",
             "multi_speaker_detected": layout_override == 'dual_split',
+            "asd_backend": "mar" if asd_fallback_used else get_active_asd_backend(),
+            "asd_fallback_used": asd_fallback_used,
         },
         "status": "success",
     }
@@ -881,6 +1208,7 @@ def parse_args():
     parser.add_argument("--frames", help="Directory containing extracted frame images.")
     parser.add_argument("--duration", type=float, help="Clip duration in seconds.")
     parser.add_argument("--output", help="Optional output path for crop_plan.json.")
+    parser.add_argument("--audio", default=None, help="Optional audio WAV path for LR-ASD inference.")
     parser.add_argument("--test", action="store_true", help="Run self-test with synthetic data.")
     parser.add_argument("--multi-entity", action="store_true", default=True)
     return parser.parse_args()
@@ -910,9 +1238,10 @@ def main():
         sys.exit(1)
 
     output_path = Path(args.output) if args.output else None
+    audio_path = Path(args.audio) if args.audio else None
 
     try:
-        result = generate_crop_plan(frame_dir, args.duration, output_path)
+        result = generate_crop_plan(frame_dir, args.duration, output_path, audio_path=audio_path)
 
         # Legacy fallback compatibility layer (to avoid breaking orchestrator completely)
         legacy_points = []

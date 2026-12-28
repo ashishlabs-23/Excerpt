@@ -8,6 +8,7 @@ import { assertSafeRemoteVideoUrl } from './urlSafety';
 import { withYtDlpCookies } from '../lib/cookieHelper';
 import { ProductionProcessRunner } from '../infrastructure/process';
 import { HARDWARE_ENCODER_CONFIGS } from '../config';
+import type { HeatmapSegment } from './download/heatmapParser';
 
 function resolveDrawtextFontOption(): string {
   const candidates = [
@@ -590,10 +591,10 @@ export class VideoProcessor {
   /**
    * Downloads a video from YouTube using the resilient YouTubeAcquisitionAdapter.
    */
-  async downloadVideo(url: string, outputPath: string, onProgress?: (percent: number, speed?: string, eta?: string, strategy?: string) => void): Promise<{ outputPath: string; attempts: any[] }> {
+  async downloadVideo(url: string, outputPath: string, onProgress?: (percent: number, speed?: string, eta?: string, strategy?: string) => void): Promise<{ outputPath: string; attempts: any[]; heatmap?: HeatmapSegment[] }> {
     const { youTubeAcquisitionAdapter } = require('./download');
     const result = await youTubeAcquisitionAdapter.acquire(url, outputPath, onProgress || (() => {}));
-    return { outputPath: result.outputPath, attempts: result.attempts };
+    return { outputPath: result.outputPath, attempts: result.attempts, heatmap: result.heatmap };
   }
 
   /**

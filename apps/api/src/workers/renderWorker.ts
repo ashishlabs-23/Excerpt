@@ -79,6 +79,61 @@ export async function claimNextRenderJob() {
 import { computeRenderCacheKey, RenderCacheKeyInput } from '../services/render/renderCacheKey';
 export { computeRenderCacheKey, RenderCacheKeyInput };
 
+export function isUnrecoverableCorruptMediaError(message: string): boolean {
+  const text = String(message || '');
+  return (
+    /sample size\s+\d+\s+is too large/i.test(text) ||
+    /sample size .* is too large/i.test(text) ||
+    /invalid data found/i.test(text) ||
+    /moov atom not found/i.test(text) ||
+    /ebml header parsing failed/i.test(text) ||
+    /error reading header/i.test(text)
+  );
+}
+
+export function invalidateCorruptLocalCache(
+  tempDir: string,
+  contentHash?: string,
+  videoUrl?: string
+): void {
+  const candidates: string[] = [];
+  if (tempDir) {
+    candidates.push(path.join(tempDir, 'input.mp4'));
+  }
+  if (contentHash && /^[a-zA-Z0-9_-]{6,128}$/.test(contentHash)) {
+    candidates.push(
+      path.resolve(process.cwd(), 'temp', 'cache', contentHash, 'input.mp4'),
+      path.resolve(process.cwd(), 'temp', 'cache', contentHash, 'source.mp4'),
+      path.resolve(process.cwd(), 'apps', 'api', 'temp', 'cache', contentHash, 'input.mp4'),
+      path.resolve(process.cwd(), 'apps', 'api', 'temp', 'cache', contentHash, 'source.mp4')
+    );
+  }
+  if (videoUrl) {
+    try {
+      const urlKey = typeof (processor as any)?.getCacheKey === 'function'
+        ? (processor as any).getCacheKey(videoUrl)
+        : crypto.createHash('md5').update(videoUrl).digest('hex').substring(0, 12);
+      candidates.push(
+        path.resolve(process.cwd(), 'temp', 'cache', urlKey, 'input.mp4'),
+        path.resolve(process.cwd(), 'apps', 'api', 'temp', 'cache', urlKey, 'input.mp4')
+      );
+    } catch {}
+  }
+
+  const seen = new Set<string>();
+  for (const candidate of candidates) {
+    const resolved = path.resolve(candidate);
+    if (seen.has(resolved)) continue;
+    seen.add(resolved);
+    try {
+      if (fs.existsSync(resolved)) {
+        fs.unlinkSync(resolved);
+        console.warn(`[RenderWorker]: Invalidated corrupt local cache artifact: ${resolved}`);
+      }
+    } catch {}
+  }
+}
+
 export async function processRenderJob(renderJob: any) {
   return withLogContext({ renderJobId: renderJob.id, jobId: renderJob.job_id }, async () => {
     console.log(`[RenderWorker]: Processing render job ${renderJob.id} for job ${renderJob.job_id}`);
@@ -99,7 +154,10 @@ export async function processRenderJob(renderJob: any) {
 
     const payload = renderJob.payload;
     const clipId = renderJob.clip_id;
-    const { clipStart, clipEnd, clipWords, cropPlan } = payload;
+    const clipStart = Number(payload.clipStart ?? payload.startSec ?? 0);
+    const clipEnd = Number(payload.clipEnd ?? payload.endSec ?? 0);
+    const clipWords = payload.clipWords ?? payload.words;
+    const cropPlan = payload.cropPlan;
     const hookText: string = payload.hookText || '';
     const generationMode = (payload.generationMode as 'draft' | 'quality') || (payload.generation_mode as 'draft' | 'quality') || (process.env.RENDER_MODE === 'draft' ? 'draft' : 'quality');
 
@@ -136,98 +194,98 @@ export async function processRenderJob(renderJob: any) {
     
     // Path Normalization: Reconstruct absolute paths dynamically
     const tempDir = path.join(process.cwd(), 'temp', renderJob.job_id);
-    // Rescue missing ephemeral file using immutable source artifact
-    const { videoPath, telemetry } = await ensureSourceVideo(
-      renderJob.job_id,
-      payload.sourceStorageKey || payload.videoUrl,
-      tempDir,
-      payload.contentHash
-    );
-    console.log(`[RenderWorker]: ensureSourceVideo resolved:`, JSON.stringify(telemetry));
-    
-    // Check Render Cache (L5)
-    const urlToHash = payload.videoUrl || videoPath;
-    const captionStyle = payload?.captionPolicy?.style || payload?.caption_style || payload?.caption_preset || 'submagic';
-    const candidateHash = computeRenderCacheKey({
-      urlToHash,
-      clipStart,
-      clipEnd,
-      cropPlan,
-      aspectRatio: payload.aspectRatio,
-      framingMode: payload.framingMode,
-      captionStyle,
-      captionWords: clipWords,
-      generationMode,
-      hookText,
-    });
-    
-    const cachedRender = (process.env.BYPASS_RENDER_CACHE === 'true' || payload.enableVoiceDenoise === true)
-      ? null
-      : await db.getRenderCache(candidateHash);
-    if (cachedRender && cachedRender.storage_path) {
-      console.log(`[RenderWorker]: ⚡ L5 Cache HIT for clip ${clipId}. Validating cached artifact before reuse...`);
-      const cachedCheck = await storage.verifyPlayableArtifact(cachedRender.storage_path);
-      const thumbOk = !cachedRender.thumbnail_path || (await storage.checkObjectExists(cachedRender.thumbnail_path));
-      if (!cachedCheck.ok || !thumbOk) {
-        console.warn(
-          `[RenderWorker]: L5 Cache artifact invalid for ${clipId} (${cachedCheck.reason || 'thumbnail missing'}). Falling back to fresh render.`
-        );
-      } else {
-        const cacheFormatProfile = getFormatProfile(payload.aspectRatio);
-        const cacheReceipt = buildDeliveryReceipt({
-          clipId,
-          jobId: renderJob.job_id,
-          formatProfileId: cacheFormatProfile.id,
-          observedWidth: cacheFormatProfile.width,
-          observedHeight: cacheFormatProfile.height,
-          observedDurationSec: Math.max(1, Number((clipEnd - clipStart).toFixed(3))),
-          hasVideoStream: true,
-          hasAudioStream: true,
-          hasFtyp: true,
-          mimeType: cachedCheck.contentType || 'video/mp4',
-          supportsRange206: cachedCheck.supportsRange,
-          captionVerified: true,
-          thumbnailVerified: thumbOk,
-        });
-        const { data: existingCachedClip } = await db.getSupabase().from('clips').select('metadata').eq('id', clipId).single();
-        await db.getSupabase().from('clips').update({
-          storage_path: cachedRender.storage_path,
-          thumbnail_url: cachedRender.thumbnail_path,
-          status: 'uploaded',
-          metadata: {
-            ...(existingCachedClip?.metadata || {}),
-            delivery_receipt: cacheReceipt,
-            cache_hit_validated: true,
-          },
-        }).eq('id', clipId);
-
-        await db.updateRenderJob(renderJob.id, { status: 'completed' });
-        clearInterval(heartbeatInterval);
-        await db.getSupabase().from('render_worker_heartbeats').upsert({ worker_id: workerInstanceId, last_heartbeat: new Date().toISOString(), status: 'idle' });
-
-        // P4.4 Event-driven render fan-in
-        try {
-          const fanIn = await db.checkAndFinalizeRenderFanIn(renderJob.job_id);
-          if (fanIn.claimed) {
-            await JobFinalizerService.finalizeJob(db, renderJob.job_id);
-          }
-        } catch (fanInErr: any) {
-          console.warn(`[RenderWorker]: Fan-in check error: ${fanInErr.message}`);
-        }
-        return;
-      }
-    }
-
-    const cropMsStart = Date.now();
-    let cropMs = 0;
-    let captionMs = 0;
-    let uploadMs = 0;
-
-    let outputPath = path.join(tempDir, `clip-${clipId}.mp4`);
+    const outputPath = path.join(tempDir, `clip-${clipId}.mp4`);
     const cleanOutputPath = path.join(tempDir, `clip-${clipId}-clean.mp4`);
     const assFilePath = path.join(tempDir, `subs-${clipId}.ass`);
 
     try {
+      // Rescue missing ephemeral file using immutable source artifact
+      const { videoPath, telemetry } = await ensureSourceVideo(
+        renderJob.job_id,
+        payload.sourceStorageKey || payload.videoUrl,
+        tempDir,
+        payload.contentHash
+      );
+      console.log(`[RenderWorker]: ensureSourceVideo resolved:`, JSON.stringify(telemetry));
+
+      // Check Render Cache (L5)
+      const urlToHash = payload.videoUrl || videoPath;
+      const captionStyle = payload?.captionPolicy?.style || payload?.caption_style || payload?.caption_preset || payload?.captionStyle || 'submagic';
+      const candidateHash = computeRenderCacheKey({
+        urlToHash,
+        clipStart,
+        clipEnd,
+        cropPlan,
+        aspectRatio: payload.aspectRatio,
+        framingMode: payload.framingMode,
+        captionStyle,
+        captionWords: clipWords,
+        generationMode,
+        hookText,
+        censorProfanity: payload.censorProfanity === true,
+        enableMicroSfx: payload.enableMicroSfx === true,
+      });
+
+      const cachedRender = (process.env.BYPASS_RENDER_CACHE === 'true' || payload.enableVoiceDenoise === true)
+        ? null
+        : await db.getRenderCache(candidateHash);
+      if (cachedRender && cachedRender.storage_path) {
+        console.log(`[RenderWorker]: ⚡ L5 Cache HIT for clip ${clipId}. Validating cached artifact before reuse...`);
+        const cachedCheck = await storage.verifyPlayableArtifact(cachedRender.storage_path);
+        const thumbOk = !cachedRender.thumbnail_path || (await storage.checkObjectExists(cachedRender.thumbnail_path));
+        if (!cachedCheck.ok || !thumbOk) {
+          console.warn(
+            `[RenderWorker]: L5 Cache artifact invalid for ${clipId} (${cachedCheck.reason || 'thumbnail missing'}). Falling back to fresh render.`
+          );
+        } else {
+          const cacheFormatProfile = getFormatProfile(payload.aspectRatio);
+          const cacheReceipt = buildDeliveryReceipt({
+            clipId,
+            jobId: renderJob.job_id,
+            formatProfileId: cacheFormatProfile.id,
+            observedWidth: cacheFormatProfile.width,
+            observedHeight: cacheFormatProfile.height,
+            observedDurationSec: Math.max(1, Number((clipEnd - clipStart).toFixed(3))),
+            hasVideoStream: true,
+            hasAudioStream: true,
+            hasFtyp: true,
+            mimeType: cachedCheck.contentType || 'video/mp4',
+            supportsRange206: cachedCheck.supportsRange,
+            captionVerified: true,
+            thumbnailVerified: thumbOk,
+          });
+          const { data: existingCachedClip } = await db.getSupabase().from('clips').select('metadata').eq('id', clipId).single();
+          await db.getSupabase().from('clips').update({
+            storage_path: cachedRender.storage_path,
+            thumbnail_url: cachedRender.thumbnail_path,
+            status: 'uploaded',
+            metadata: {
+              ...(existingCachedClip?.metadata || {}),
+              delivery_receipt: cacheReceipt,
+              cache_hit_validated: true,
+            },
+          }).eq('id', clipId);
+
+          await db.updateRenderJob(renderJob.id, { status: 'completed' });
+
+          // P4.4 Event-driven render fan-in
+          try {
+            const fanIn = await db.checkAndFinalizeRenderFanIn(renderJob.job_id);
+            if (fanIn.claimed) {
+              await JobFinalizerService.finalizeJob(db, renderJob.job_id);
+            }
+          } catch (fanInErr: any) {
+            console.warn(`[RenderWorker]: Fan-in check error: ${fanInErr.message}`);
+          }
+          return;
+        }
+      }
+
+      const cropMsStart = Date.now();
+      let cropMs = 0;
+      let captionMs = 0;
+      let uploadMs = 0;
+
       // 1. Single-Pass High-Speed Render with Burned Captions
       let hasCaptions = false;
       const wordsToCaption = clipWords;
@@ -235,7 +293,7 @@ export async function processRenderJob(renderJob: any) {
       // P6.2: Compulsory Caption Contract Policy
       const captionPolicy = (renderJob.payload as any)?.captionPolicy || {
         required: true,
-        style: (renderJob.payload as any)?.caption_style || (renderJob.payload as any)?.caption_preset || 'submagic',
+        style: (renderJob.payload as any)?.caption_style || (renderJob.payload as any)?.caption_preset || (renderJob.payload as any)?.captionStyle || 'submagic',
         allowUncaptionedFallback: false,
       };
       const isCaptionRequired: boolean = captionPolicy.required !== false;
@@ -293,6 +351,7 @@ export async function processRenderJob(renderJob: any) {
           if (relativeWords.length > 0) {
             const requestedStyle = (renderJob.payload as any)?.caption_style
               || (renderJob.payload as any)?.caption_preset
+              || (renderJob.payload as any)?.captionStyle
               || captionPolicy.style
               || 'submagic';
             const is169 = payload.aspectRatio === '16:9' || payload.aspectRatio === '1920-1080';
@@ -313,6 +372,7 @@ export async function processRenderJob(renderJob: any) {
                 yPercent: typeof (payload as any).captionYPercent === 'number' ? (payload as any).captionYPercent : undefined,
                 language: (payload as any).language,
                 brandPreset: (payload as any).brandPreset,
+                censorProfanity: payload.censorProfanity === true,
               }
             );
             hasCaptions = true;
@@ -777,17 +837,28 @@ export async function processRenderJob(renderJob: any) {
     } catch (err: any) {
       console.error(`[RenderWorker]: Render job failed:`, err);
       await db.updateClipStatus(clipId, 'failed');
-      
-      if (renderJob.attempt_count >= 3) {
+
+      const attemptCount = Math.max(1, Number(renderJob.attempt_count) || 1);
+      const errorMessage = String(err?.message || err);
+      const isCorruptMedia = isUnrecoverableCorruptMediaError(errorMessage);
+      if (isCorruptMedia) {
+        invalidateCorruptLocalCache(tempDir, payload?.contentHash, payload?.videoUrl);
+      }
+
+      if (isCorruptMedia || attemptCount >= 3) {
         try {
           await db.getSupabase().from('render_dead_letters').insert({
             render_job_id: renderJob.id,
             job_id: renderJob.job_id,
             payload: renderJob.payload,
-            final_error: err.message
+            final_error: errorMessage,
           });
         } catch {}
-        await db.updateRenderJob(renderJob.id, { status: 'failed', error: err.message });
+        await db.updateRenderJob(renderJob.id, {
+          status: 'failed',
+          last_error: errorMessage,
+          attempt_count: attemptCount,
+        });
         try {
           const fanIn = await db.checkAndFinalizeRenderFanIn(renderJob.job_id);
           if (fanIn.claimed) {
@@ -797,15 +868,20 @@ export async function processRenderJob(renderJob: any) {
           console.warn(`[RenderWorker]: Fan-in check error on failure: ${fanInErr.message}`);
         }
       } else {
-        await db.updateRenderJob(renderJob.id, { status: 'retrying', error: err.message, locked_by: null });
+        await db.updateRenderJob(renderJob.id, {
+          status: 'retrying',
+          last_error: errorMessage,
+          locked_by: null,
+          attempt_count: attemptCount,
+        });
       }
 
       await db.logProductionFailure({
         job_id: renderJob.job_id,
         clip_id: clipId,
-        error_message: err.message,
-        stack_trace: err.stack,
-        component: 'renderWorker'
+        error_message: errorMessage,
+        stack_trace: err?.stack,
+        component: 'renderWorker',
       });
     } finally {
       clearInterval(heartbeatInterval);

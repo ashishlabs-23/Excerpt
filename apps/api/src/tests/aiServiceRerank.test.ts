@@ -1,6 +1,23 @@
 import { AIService } from '../services/aiService';
 
 describe('AIService P0 research upgrades', () => {
+  let savedGroqKey: string | undefined;
+  let savedNvidiaKey: string | undefined;
+
+  beforeEach(() => {
+    savedGroqKey = process.env.GROQ_API_KEY;
+    savedNvidiaKey = process.env.NVIDIA_API_KEY;
+    delete process.env.GROQ_API_KEY;
+    delete process.env.NVIDIA_API_KEY;
+  });
+
+  afterEach(() => {
+    if (savedGroqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = savedGroqKey;
+    if (savedNvidiaKey === undefined) delete process.env.NVIDIA_API_KEY;
+    else process.env.NVIDIA_API_KEY = savedNvidiaKey;
+  });
+
   it('injects signalSummaryText into system prompt during detectClips', async () => {
     const ai = new AIService();
     let capturedSystemPrompt = '';

@@ -11,6 +11,8 @@ export interface RenderCacheKeyInput {
   captionWords?: unknown;
   generationMode?: string;
   hookText?: string;
+  censorProfanity?: boolean;
+  enableMicroSfx?: boolean;
 }
 
 export function computeRenderCacheKey(input: RenderCacheKeyInput): string {
@@ -25,6 +27,8 @@ export function computeRenderCacheKey(input: RenderCacheKeyInput): string {
     captionWords: input.captionWords || [],
     generationMode: input.generationMode || '',
     hookText: input.hookText || '',
+    ...(input.censorProfanity ? { censorProfanity: true } : {}),
+    ...(input.enableMicroSfx ? { enableMicroSfx: true } : {}),
   });
   return crypto.createHash('md5').update(payload).digest('hex');
 }

@@ -42,6 +42,8 @@ import { NEXUS_FEATURES, isMultiModalEnabled, EXPERIMENTAL_FEATURES, isOrchestra
 import { CategoryClassifier } from '../services/intelligence/CategoryClassifier';
 import { createDefaultContext, PipelineContext } from '../services/intelligence/PipelineContext';
 import { downloadEngine } from '../services/download';
+import { readHeatmapFromInfoJson } from '../services/download/DownloadEngine';
+import { extractCandidateHeatmapScore, HeatmapSegment } from '../services/download/heatmapParser';
 import { EventEngine } from '../services/intelligence/EventEngine';
 import { CrowdExcitementEngine } from '../services/intelligence/CrowdExcitementEngine';
 import { CommentaryEmotionEngine } from '../services/intelligence/CommentaryEmotionEngine';
@@ -65,7 +67,7 @@ import { broadcastGraphicsDetector } from '../services/intelligence/BroadcastGra
 import { visualDebugger } from '../services/intelligence/VisualDebugger';
 import { narrativeIntelligenceEngine } from '../services/intelligence/NarrativeIntelligenceEngine';
 import { Readable } from 'stream';
-import { AcousticBoundarySnapper, BoundaryPlanner, SemanticUnitTokenizer, PerceptionSnapshot, STANDARD_BOUNDARY_PROFILES, DURATION_PROFILE_TARGETS, MomentQueryMatcher, CandidateGenerator, ContentShape, PlatformDurationCap, createCorrelationId } from '@excerpt/clipping-core';
+import { AcousticBoundarySnapper, BoundaryPlanner, SemanticUnitTokenizer, PerceptionSnapshot, STANDARD_BOUNDARY_PROFILES, DURATION_PROFILE_TARGETS, MomentQueryMatcher, CandidateGenerator, ContentShape, PlatformDurationCap, createCorrelationId, buildOneSecondSignalTimeline } from '@excerpt/clipping-core';
 import { ContextCoherenceGuard } from '../services/intelligence/ContextCoherenceGuard';
 import { SceneCutSnapper } from '../services/intelligence/SceneCutSnapper';
 import { MultiScaleStoryEngine } from '../services/intelligence/MultiScaleStoryEngine';
@@ -451,6 +453,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
     const isLocal = fs.existsSync(videoUrl);
     let videoTitle = 'Unknown Video';
     let videoChannel = 'Unknown Channel';
+    let heatmap: HeatmapSegment[] = [];
 
     if (isLocal) {
       console.log(`[Worker]: Local file clone sequence active...`);
@@ -458,9 +461,11 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
       if (shouldCleanupUploadedSource(videoUrl)) {
         uploadedSourcePathToCleanup = videoUrl;
       }
+      heatmap = readHeatmapFromInfoJson(videoUrl) || readHeatmapFromInfoJson(inputPath) || [];
     } else if (fs.existsSync(cachedInputPath)) {
       console.log(`[Worker]: 🧠 Neural Cache HIT! Reusing source from ${cachedInputPath}`);
       fs.copyFileSync(cachedInputPath, inputPath);
+      heatmap = readHeatmapFromInfoJson(cachedInputPath) || [];
     } else {
       console.log(`[Worker]: 🛰️ Satellite Link Active -> Downloading from ${videoUrl}`);
       let dlResult: any;
@@ -542,6 +547,12 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
 
       // Copy to job-specific path for FFmpeg stability
       fs.copyFileSync(resolvedSource, inputPath);
+      heatmap =
+        dlResult?.heatmap ||
+        readHeatmapFromInfoJson(resolvedSource) ||
+        readHeatmapFromInfoJson(cachedInputPath) ||
+        readHeatmapFromInfoJson(inputPath) ||
+        [];
       console.log(`[Worker]: 🗄️ Source cached for future Neural Remixes.`);
     }
 
@@ -626,6 +637,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
     debugData.stages.stage_0 = {
       source_duration_sec: Number(sourceDuration.toFixed(2)),
       execution_time_ms: monitor.stages.stage_0_input.durationMs,
+      heatmap_segments_count: heatmap.length,
     };
 
     // â”€â”€ Step 1: Transcription Retrieval â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -926,6 +938,21 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
     let heuristicCandidates: PlannedClip[] = [];
     let isV2PipelineUsed = false;
 
+    const audioEnergy = Array.isArray(pipelineContext.vig?.audio)
+      ? pipelineContext.vig.audio.map((a: any) => ({
+          second: Number(a.time) || 0,
+          energy: Number(a.energy) || 0,
+        }))
+      : [];
+    const signalSummaryText =
+      sourceDuration > 0 && (audioEnergy.length > 0 || heatmap.length > 0)
+        ? buildOneSecondSignalTimeline({
+            durationSec: sourceDuration,
+            audioEnergy,
+            heatmap,
+          }).summaryText
+        : '';
+
     // Check if category is a sports/vlog/reaction category
     const isV2Category =
       pipelineContext.category.category !== 'podcast' &&
@@ -974,7 +1001,9 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
               numClips,
               candidates,
               'football',
-              excludedZones
+              excludedZones,
+              undefined,
+              signalSummaryText || undefined
             );
           } else {
             console.log(`[Worker]: Football intelligence yielded 0 candidates. Falling back...`);
@@ -1122,7 +1151,8 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
             heuristicCandidates,
             intent as any,
             excludedZones,
-            { minDuration: minClipDuration, maxDuration: maxClipDuration, targetDuration }
+            { minDuration: minClipDuration, maxDuration: maxClipDuration, targetDuration },
+            signalSummaryText || undefined
           );
           if (Array.isArray(clips) && clips.length >= 3) {
             try {
@@ -1820,6 +1850,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
           graphicPenalty: (clip as any).graphic_penalty ?? 0,
           replayImportance: (clip as any).replay_importance ?? 0,
           eventImportance: (clip as any).event_importance ?? 0,
+          heatmapScore: heatmap.length > 0 ? extractCandidateHeatmapScore(heatmap, clip.start_time, clip.end_time) : undefined,
         };
       }),
       clips[0]?.id,

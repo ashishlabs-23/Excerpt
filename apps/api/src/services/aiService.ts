@@ -181,7 +181,8 @@ export class AIService {
     // For ping, we use raw generation, not the full pipeline.
     const providers = [
       { name: 'Gemini', run: () => this.generateWithGemini(pingPrompt, pingPrompt, 1) },
-      { name: 'Groq', run: () => this.generateWithGroq(pingPrompt, pingPrompt) }
+      { name: 'Groq', run: () => this.generateWithGroq(pingPrompt, pingPrompt) },
+      { name: 'NVIDIA', run: () => this.generateWithNvidia(pingPrompt, pingPrompt, 1) },
     ];
 
     for (const provider of providers) {
@@ -226,6 +227,9 @@ export class AIService {
       const candidates = parsedObj.clips || parsedObj.result || parsedObj.data || parsedObj.candidates;
       if (Array.isArray(candidates)) {
         return candidates;
+      }
+      if ('start_time' in parsedObj && 'end_time' in parsedObj) {
+        return [parsedObj];
       }
     }
     console.log(`[AIService]: JSON array extraction failed. Raw text preview: ${text.substring(0, 300)}...`);
@@ -703,6 +707,106 @@ Return only JSON.`;
     });
   }
 
+  private async generateWithNvidia(systemPrompt: string, userPrompt: string, retries: number = 2): Promise<string> {
+    if (!process.env.NVIDIA_API_KEY) {
+      throw new PipelineError({
+        message: 'NVIDIA API key is not configured.',
+        category: ErrorCategory.AUTH,
+        stage: 'ai_inference_nvidia',
+        component: 'AIService',
+        provider: 'NVIDIA',
+        retryable: false,
+      });
+    }
+
+    return StageExecutor.run({ systemPrompt, userPrompt }, {
+      stage: 'ai_inference_nvidia',
+      component: 'AIService',
+      provider: 'NVIDIA',
+      timeoutMs: 45000,
+      timeoutType: 'api_timeout',
+      maxRetries: retries,
+      retryDelayMs: 1000,
+      execute: async () => {
+        const model = (process.env.NVIDIA_CLIP_MODEL || '').trim() || 'nvidia/nemotron-3.5-lightning-30b-a3b';
+        const resp = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${process.env.NVIDIA_API_KEY}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: userPrompt },
+            ],
+            temperature: 0.1,
+            max_tokens: 4096,
+            ...(process.env.NVIDIA_ENABLE_THINKING === 'true'
+              ? {}
+              : { chat_template_kwargs: { enable_thinking: false } }),
+          }),
+          signal: AbortSignal.timeout(40000),
+        });
+
+        if (!resp.ok) {
+          const errText = await resp.text().catch(() => '');
+          if (resp.status === 401 || resp.status === 403) {
+            throw new PipelineError({
+              message: `NVIDIA API auth error: status=${resp.status}`,
+              category: ErrorCategory.AUTH,
+              stage: 'ai_inference_nvidia',
+              component: 'AIService',
+              provider: 'NVIDIA',
+              retryable: false,
+            });
+          }
+          if (resp.status === 400) {
+            throw new PipelineError({
+              message: `NVIDIA API bad request: status=400 body=${errText.slice(0, 200)}`,
+              category: ErrorCategory.LLM,
+              stage: 'ai_inference_nvidia',
+              component: 'AIService',
+              provider: 'NVIDIA',
+              retryable: false,
+            });
+          }
+          if (resp.status >= 500 || resp.status === 429) {
+            throw new PipelineError({
+              message: `NVIDIA API transient error: status=${resp.status} body=${errText.slice(0, 200)}`,
+              category: ErrorCategory.LLM,
+              stage: 'ai_inference_nvidia',
+              component: 'AIService',
+              provider: 'NVIDIA',
+              retryable: true,
+            });
+          }
+          throw new Error(`NVIDIA API error: status=${resp.status} body=${errText.slice(0, 200)}`);
+        }
+
+        const data: any = await resp.json();
+        let content = String(data?.choices?.[0]?.message?.content || '');
+        if (!content.trim()) {
+          content = String(data?.choices?.[0]?.message?.reasoning_content || '');
+        }
+        content = content.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+        if (/^<think>/i.test(content)) {
+          const tailMatch = content.match(/(\[\s*\{[\s\S]*\}\s*\]|\[\s*(?:-?\d+\s*,\s*)*-?\d+\s*\]|\{[\s\S]*\})\s*$/);
+          if (tailMatch) {
+            content = tailMatch[1].trim();
+          } else {
+            content = /[\[{]/.test(content)
+              ? content.replace(/^<think>[\s\S]*?(?=[\[{])/i, '').trim()
+              : content.replace(/^<think>/i, '').trim();
+          }
+        }
+        return content;
+      },
+      validateOutput: (output) => Boolean(output && output.trim().length > 0),
+    });
+  }
+
   /**
    * Generates a punchy, authentic short-form meme card headline for 16:9 Fit Letterbox layout.
    * Transforms raw titles/filenames/hooks into lower-case viral hooks with contextual emojis.
@@ -931,6 +1035,7 @@ Return only JSON.`;
             { name: 'Gemini Retry', run: () => this.generateWithGemini(systemPrompt, userPrompt, 1) },
             { name: 'Groq', run: () => this.generateWithGroq(systemPrompt, userPrompt) },
             { name: 'Groq Retry', run: () => this.generateWithGroq(systemPrompt, userPrompt) },
+            { name: 'NVIDIA', run: () => this.generateWithNvidia(systemPrompt, userPrompt, 1) },
             { name: 'Ollama', run: () => this.generateWithOllama(systemPrompt, userPrompt, 1) },
           ];
 
@@ -1072,25 +1177,42 @@ Return only JSON.`;
       )
       .join('\n');
 
-    try {
-      const text = await this.generateWithGemini(systemPrompt, userPrompt, 1);
-      const parsed = this.extractJsonArray(text);
-      const seen = new Set<number>();
-      const validOrder: number[] = [];
-      for (const item of parsed) {
-        const idx = typeof item === 'number' ? item : Number(item);
-        if (Number.isInteger(idx) && idx >= 0 && idx < clips.length && !seen.has(idx)) {
+    const providers = [
+      { name: 'Gemini', run: () => this.generateWithGemini(systemPrompt, userPrompt, 1) },
+      { name: 'Groq', run: () => this.generateWithGroq(systemPrompt, userPrompt) },
+      { name: 'NVIDIA', run: () => this.generateWithNvidia(systemPrompt, userPrompt, 1) },
+    ];
+
+    for (const provider of providers) {
+      try {
+        const text = await provider.run();
+        const parsed = this.extractJsonArray(text);
+        if (parsed.length !== clips.length) {
+          return clips;
+        }
+        const seen = new Set<number>();
+        const validOrder: number[] = [];
+        for (const item of parsed) {
+          if (typeof item !== 'number' && (typeof item !== 'string' || item.trim() === '')) {
+            return clips;
+          }
+          const idx = typeof item === 'number' ? item : Number(item);
+          if (!Number.isInteger(idx) || idx < 0 || idx >= clips.length || seen.has(idx)) {
+            return clips;
+          }
           seen.add(idx);
           validOrder.push(idx);
         }
+        if (validOrder.length !== clips.length) {
+          return clips;
+        }
+        return validOrder.map(idx => clips[idx]);
+      } catch (err: any) {
+        console.warn(`[AIService]: Head-to-head rerank failed for ${provider.name}: ${err?.message || err}`);
       }
-      if (validOrder.length !== clips.length) {
-        return clips;
-      }
-      return validOrder.map(idx => clips[idx]);
-    } catch (err: any) {
-      console.warn(`[AIService]: Head-to-head rerank skipped, keeping original order: ${err?.message || err}`);
-      return clips;
     }
+
+    console.warn(`[AIService]: Head-to-head rerank skipped, keeping original order.`);
+    return clips;
   }
 }

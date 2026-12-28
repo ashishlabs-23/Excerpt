@@ -48,7 +48,14 @@ export async function ensureSourceVideo(
           },
         };
       }
-    } catch {}
+      if (!validation.valid) {
+        console.warn(`[ensureSourceVideo]: Local cached source failed validation (${localVideoPath}); evicting corrupt file.`);
+        try { fs.unlinkSync(localVideoPath); } catch {}
+      }
+    } catch (valErr: any) {
+      console.warn(`[ensureSourceVideo]: Local cached source validation error for ${localVideoPath} (${valErr?.message || valErr}); evicting corrupt file.`);
+      try { fs.unlinkSync(localVideoPath); } catch {}
+    }
   }
 
   // 2. Determine storage key: prefer sources/<contentHash>/source.mp4
@@ -116,7 +123,12 @@ export async function ensureSourceVideo(
             },
           };
         }
-      } catch {}
+        console.warn(`[ensureSourceVideo]: Candidate local source failed validation (${candidate}); evicting corrupt file.`);
+        try { fs.unlinkSync(candidate); } catch {}
+      } catch (valErr: any) {
+        console.warn(`[ensureSourceVideo]: Candidate local source validation error for ${candidate} (${valErr?.message || valErr}); evicting corrupt file.`);
+        try { fs.unlinkSync(candidate); } catch {}
+      }
     }
   }
 

@@ -11,7 +11,7 @@ import { EnvProxyProvider } from './ProxyProvider';
 import { FormatResolver } from './FormatResolver';
 import { parseYtDlpHeatmap, HeatmapSegment } from './heatmapParser';
 
-function readHeatmapFromInfoJson(videoPath: string): HeatmapSegment[] | undefined {
+export function readHeatmapFromInfoJson(videoPath: string): HeatmapSegment[] | undefined {
   const candidates = [
     videoPath.replace(/\.[^/.]+$/, '') + '.info.json',
     videoPath + '.info.json',
@@ -105,7 +105,7 @@ export class DownloadIntelligenceEngine {
     url: string,
     outputPath: string,
     onProgress: (percent: number, speed: string, eta: string, strategy: string) => void
-  ): Promise<{ outputPath: string; attempts: DownloadAttempt[] }> {
+  ): Promise<{ outputPath: string; attempts: DownloadAttempt[]; heatmap?: HeatmapSegment[] }> {
     const safeUrl = await assertSafeRemoteVideoUrl(url);
 
     // Fast-path: Direct media stream (MP4 / WEBM / MOV)
@@ -166,7 +166,7 @@ export class DownloadIntelligenceEngine {
           try {
             console.log(`[DownloadEngine]: Attempting Strategy ${index + 1}/${activeStrategies.length} (${strategy.id}) - Retry ${currentRetries}/${strategy.maxRetries}`);
             
-            const { outputPath: finalOutputPath, command, finalSpeedBps } = await this.runStrategy(
+            const { outputPath: finalOutputPath, command, finalSpeedBps, heatmap: strategyHeatmap } = await this.runStrategy(
               strategy,
               bin,
               ffmpegBin,
@@ -196,8 +196,9 @@ export class DownloadIntelligenceEngine {
             attempts.push(telemetry.build());
             
             this.strategyManager.recordResult(strategy.id, true);
+            const heatmap = strategyHeatmap ?? readHeatmapFromInfoJson(finalOutputPath);
             console.log(`[DownloadEngine]: Success with ${strategy.id} (${media.width}x${media.height})`);
-            return { outputPath: finalOutputPath, attempts };
+            return { outputPath: finalOutputPath, attempts, heatmap };
             
           } catch (error: any) {
             const errMsg = error.message || String(error);

@@ -29,6 +29,7 @@ export interface RankableCandidate {
   graphicPenalty?: number;
   replayImportance?: number;
   eventImportance?: number;
+  heatmapScore?: number;
   // Football Intelligence Ranking
   commentaryHype?: number;
   goalImportance?: number;
@@ -74,6 +75,7 @@ export interface RankingDecision {
     retention_score?: number;
     gameplay_density?: number;
     graphic_penalty?: number;
+    heatmap_score?: number;
   };
   weightsUsed: RankingWeights;
   reasonForSelection: string;
@@ -244,6 +246,14 @@ export function rankClipCandidates(
       // Apply dynamic exploration bonus
       composite += explorationBonus;
 
+      const heatmapBonus =
+        typeof candidate.heatmapScore === 'number' &&
+        Number.isFinite(candidate.heatmapScore) &&
+        candidate.heatmapScore > 0
+          ? Math.min(0.08, Math.max(0, candidate.heatmapScore * 0.08))
+          : 0;
+      composite += heatmapBonus;
+
       composite = Math.min(1.0, Math.max(0.0, composite));
       scores[candidate.id] = Number((composite * 100).toFixed(2));
       
@@ -286,6 +296,7 @@ export function rankClipCandidates(
     originalIndex: 0,
     gameplayDensity: 0,
     graphicPenalty: 0,
+    heatmapScore: undefined,
   };
   const runnerUp = ranked[1];
   const tieReason =
@@ -310,6 +321,7 @@ export function rankClipCandidates(
       retention_score: winner.retentionScore !== undefined ? Number(winner.retentionScore.toFixed(4)) : undefined,
       gameplay_density: winner.gameplayDensity !== undefined ? Number(winner.gameplayDensity.toFixed(4)) : undefined,
       graphic_penalty: winner.graphicPenalty !== undefined ? Number(winner.graphicPenalty.toFixed(4)) : undefined,
+      heatmap_score: winner.heatmapScore !== undefined ? Number(winner.heatmapScore.toFixed(4)) : undefined,
     },
     weightsUsed,
     reasonForSelection: tieReason,

@@ -21,6 +21,7 @@ export class CaptionService {
             speakerFaces?: Array<{ x: number; y: number; width?: number; height?: number; w?: number; h?: number }>;
             language?: string;
             brandPreset?: Partial<BrandPreset>;
+            censorProfanity?: boolean;
         }
     ) {
         this.kineticGenerator.generateASS(words, outputPath, preset, clipDurationSec, options);

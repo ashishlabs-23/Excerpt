@@ -571,6 +571,7 @@ export class FirebaseDatabaseService {
     if (queuedIdx !== -1) {
       const renderJob = queue.render_jobs[queuedIdx];
       if (!renderJob.id) renderJob.id = crypto.randomUUID();
+      renderJob.attempt_count = (Number(renderJob.attempt_count) || 0) + 1;
       renderJob.status = 'rendering';
       renderJob.worker_id = workerId;
       renderJob.locked_at = new Date().toISOString();

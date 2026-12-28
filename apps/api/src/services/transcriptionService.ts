@@ -21,7 +21,7 @@ export interface WordInfo {
  * Persisted to job.payload.transcription_telemetry by the caller.
  */
 export interface TranscriptionCallTelemetry {
-  provider: 'groq';
+  provider: 'groq' | 'openai';
   model: string;
   audioPath: string;
   audioDurationEstimatedSec?: number;
@@ -344,9 +344,55 @@ export class TranscriptionService {
           });
           if (oaResp.ok) {
             const oaData = await oaResp.json() as any;
-            circuitBreaker.recordSuccess();
-            console.log(`[TranscriptionService]: OpenAI Whisper fallback succeeded in ${Date.now() - chunkStart}ms.`);
-            return oaData;
+            const oaRequestId = oaResp.headers.get('x-request-id') || null;
+            circuitBreaker.recordSuccess(oaRequestId ?? undefined);
+
+            const segments = Array.isArray(oaData?.segments)
+              ? oaData.segments.map((seg: any) => {
+                  const start = Number.isFinite(Number(seg?.start)) ? Number(seg.start) : 0;
+                  const end = Number.isFinite(Number(seg?.end)) ? Number(seg.end) : start;
+                  return {
+                    ...seg,
+                    start,
+                    end,
+                    text: String(seg?.text || ''),
+                  };
+                })
+              : [];
+
+            const rawWords = Array.isArray(oaData?.words) && oaData.words.length > 0
+              ? oaData.words
+              : segments.flatMap((seg: any) => (Array.isArray(seg.words) ? seg.words : []));
+
+            const words: WordInfo[] = rawWords
+              .map((w: any) => ({
+                word: String(w?.word || ''),
+                start: Number(w?.start),
+                end: Number(w?.end),
+                confidence: w?.probability ?? w?.confidence ?? 1,
+              }))
+              .filter((w: WordInfo) => Number.isFinite(w.start) && Number.isFinite(w.end));
+
+            const text = segments.length > 0
+              ? segments.map((seg: any) => `[${seg.start.toFixed(1)}s - ${seg.end.toFixed(1)}s]: ${seg.text.trim()}`).join('\n')
+              : String(oaData?.text || '').trim();
+
+            const telemetry: TranscriptionCallTelemetry = {
+              provider: 'openai',
+              model: 'whisper-1',
+              audioPath: path.basename(audioPath),
+              requestStartedAt,
+              requestCompletedAt: new Date().toISOString(),
+              durationMs: Date.now() - chunkStart,
+              outcome: 'success',
+              httpStatus: oaResp.status,
+              providerRequestId: oaRequestId,
+              retryable: false,
+              circuitBreakerState: 'CLOSED',
+            };
+
+            console.log(`[TranscriptionService]: OpenAI Whisper fallback succeeded in ${telemetry.durationMs}ms (segments=${segments.length}, words=${words.length}).`);
+            return { text, segments, words, telemetry };
           }
           const oaBody = await oaResp.text();
           console.error(`[TranscriptionService]: OpenAI Whisper fallback failed status=${oaResp.status} body=${oaBody.slice(0, 200)}`);

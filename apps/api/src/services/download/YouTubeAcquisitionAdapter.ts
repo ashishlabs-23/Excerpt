@@ -3,6 +3,7 @@ import path from 'path';
 import { PipelineError, PipelineErrorCode } from '@excerpt/clipping-core';
 import { DownloadIntelligenceEngine } from './DownloadEngine';
 import { DownloadAttempt } from './types';
+import { HeatmapSegment } from './heatmapParser';
 import { withYtDlpCookies } from '../../lib/cookieHelper';
 
 export interface AcquisitionCapabilities {
@@ -19,6 +20,7 @@ export interface AcquisitionResult {
   durationMs: number;
   fileSizeBytes: number;
   attempts: DownloadAttempt[];
+  heatmap?: HeatmapSegment[];
 }
 
 export class YouTubeAcquisitionAdapter {
@@ -180,6 +182,7 @@ export class YouTubeAcquisitionAdapter {
         durationMs,
         fileSizeBytes,
         attempts: result.attempts,
+        heatmap: result.heatmap,
       };
     } catch (err: any) {
       const rawMessage = err.message || String(err);

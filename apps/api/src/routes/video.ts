@@ -2325,6 +2325,9 @@ router.post('/clips/:clipId/rerender', requireUserJWT, jobSubmissionRateLimit, a
       captionYPercent: typeof req.body?.captionYPercent === 'number' ? req.body.captionYPercent : undefined,
       captionWords: Array.isArray(req.body?.words) ? req.body.words : undefined,
       speakerFocusId: typeof req.body?.speakerFocusId === 'string' ? req.body.speakerFocusId : undefined,
+      ...(typeof req.body?.enableVoiceDenoise === 'boolean' ? { enableVoiceDenoise: req.body.enableVoiceDenoise } : {}),
+      ...(typeof req.body?.enableMicroSfx === 'boolean' ? { enableMicroSfx: req.body.enableMicroSfx } : {}),
+      ...(typeof req.body?.censorProfanity === 'boolean' ? { censorProfanity: req.body.censorProfanity } : {}),
     });
 
     return res.status(202).json(result);
