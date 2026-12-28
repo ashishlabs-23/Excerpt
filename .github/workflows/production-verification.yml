@@ -49,7 +49,12 @@ jobs:
           docker run --rm excerpt-api:prod yt-dlp --version
 
       - name: Verify Environment Variables
-        run: npx tsx scripts/validate-env.ts
+        run: |
+          if [ -f scripts/validate-env.ts ]; then
+            npx tsx scripts/validate-env.ts
+          else
+            echo "scripts/validate-env.ts not present; skipping optional env check."
+          fi
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

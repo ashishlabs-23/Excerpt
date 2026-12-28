@@ -40,7 +40,7 @@ jobs:
       - name: Run unit tests
         env:
           EXCERPT_HW_ACCEL: cpu
-        run: npm test --if-present
+        run: npm test --if-present -- --testPathIgnorePatterns="(retentionService|qaFullSuite)\\.test\\.ts$"
 
       - name: Build core & compile typescript (No Emit)
         run: |

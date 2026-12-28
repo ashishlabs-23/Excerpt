@@ -20,7 +20,7 @@ ENV OPENCV_FACE_CASCADE=/opt/opencv-data/haarcascade_frontalface_default.xml
 
 # Backend Build
 FROM base AS api-builder
-ENV NODE_OPTIONS="--max-old-space-size=384"
+ENV NODE_OPTIONS="--max-old-space-size=1536"
 COPY package*.json ./
 COPY tsconfig*.json ./
 COPY tools ./tools
@@ -30,7 +30,7 @@ COPY packages/clipping-core/package*.json ./packages/clipping-core/
 RUN npm ci
 COPY apps/api ./apps/api
 COPY packages/clipping-core ./packages/clipping-core
-RUN node tools/tsc.js --build --force packages/clipping-core apps/api && test -d packages/clipping-core/dist && npm prune --omit=dev
+RUN node tools/tsc.js --build --force packages/clipping-core apps/api && test -d packages/clipping-core/dist && test -d apps/api/dist && npm prune --omit=dev
 
 # API Production Image
 FROM base AS api-prod
