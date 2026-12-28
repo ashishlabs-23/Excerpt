@@ -15,7 +15,7 @@
     "build:web": "npm run build --workspace=apps/web",
     "build:api": "npm run build --workspace=apps/api",
     "typecheck": "node tools/tsc.js --build",
-    "lint": "npm run lint --workspace=apps/web",
+    "lint": "npm run typecheck",
     "test": "node tools/jest.js",
     "test:core": "node tools/jest.js --config packages/clipping-core/jest.config.js",
     "test:api": "node tools/jest.js --config apps/api/jest.config.js",

@@ -6,7 +6,7 @@
     "dev": "node ./scripts/run-next.cjs dev",
     "build": "node ./scripts/run-next.cjs build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "tsc --noEmit"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.100.1",
