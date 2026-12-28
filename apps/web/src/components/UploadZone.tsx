@@ -71,6 +71,9 @@ type Intent = typeof INTENT_OPTIONS[number]["id"];
 
 export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initialUrl }) => {
   const [url, setUrl] = useState(initialUrl || "");
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchText, setBatchText] = useState("");
+  const [batchResults, setBatchResults] = useState<Array<{ url: string; status: 'queued' | 'invalid' | 'error'; detail?: string }>>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [numClips, setNumClips] = useState(3);
   const [intent, setIntent] = useState<Intent>("viral");
@@ -121,6 +124,78 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
     const timer = window.setTimeout(() => fetchEstimation(url), 700);
     return () => window.clearTimeout(timer);
   }, [fetchEstimation, url]);
+
+  const handleBatchSubmit = async () => {
+    if (isLoading || activeRequestRef.current) return;
+    const urls = batchText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+    if (urls.length === 0) {
+      setUploadStatus({ progress: 0, message: "Paste at least one video URL.", type: "error" });
+      return;
+    }
+    activeRequestRef.current = "url";
+    setIsLoading(true);
+    const results: Array<{ url: string; status: 'queued' | 'invalid' | 'error'; detail?: string }> = [];
+    let firstJobId: string | null = null;
+    try {
+      for (let i = 0; i < urls.length; i++) {
+        const u = urls[i];
+        if (!isValidHttpUrl(u)) {
+          results.push({ url: u, status: 'invalid', detail: 'Invalid URL' });
+          setBatchResults([...results]);
+          continue;
+        }
+        setUploadStatus({
+          progress: Math.round(((i + 0.2) / urls.length) * 100),
+          message: `Queueing ${i + 1}/${urls.length}…`,
+          type: "uploading",
+        });
+        try {
+          const resp = await authFetch("/api/video/generate-clips", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              videoUrl: u,
+              numClips,
+              intent,
+              avoidSimilarClips,
+              generationMode,
+              aspectRatio,
+              framingMode: aspectRatio === '1920-1080' ? 'widescreen' : framingMode,
+              captionPreset,
+              captionStyle: captionPreset,
+              momentPrompt: momentPrompt.trim() || undefined,
+            }),
+          });
+          const data = await resp.json();
+          if (resp.ok && data.jobId) {
+            if (!firstJobId) firstJobId = data.jobId;
+            results.push({ url: u, status: 'queued', detail: data.jobId });
+          } else {
+            results.push({ url: u, status: 'error', detail: data.error || `HTTP ${resp.status}` });
+          }
+        } catch (err: any) {
+          results.push({ url: u, status: 'error', detail: getFriendlyErrorMessage(err) });
+        }
+        setBatchResults([...results]);
+      }
+      const queuedCount = results.filter((r) => r.status === 'queued').length;
+      setUploadStatus({
+        progress: 100,
+        message: `Queued ${queuedCount}/${urls.length} videos!`,
+        type: queuedCount > 0 ? "success" : "error",
+      });
+      if (firstJobId) {
+        setTimeout(() => onUploadComplete(firstJobId as string), 900);
+      }
+    } finally {
+      setIsLoading(false);
+      activeRequestRef.current = null;
+    }
+  };
 
   const handleUrlSubmit = async () => {
     const trimmedUrl = url.trim();
@@ -425,7 +500,58 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
               <X size={14} />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setBatchMode((v) => !v)}
+            disabled={isLoading}
+            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider border transition-colors ${
+              batchMode
+                ? "bg-primary/20 border-primary/50 text-primary"
+                : "border-white/10 text-white/50 hover:text-white"
+            }`}
+          >
+            {batchMode ? "Single URL" : "Batch URLs"}
+          </button>
         </div>
+
+        {/* Ssemble-style Batch URL Queue (up to 10 URLs) */}
+        {batchMode && (
+          <div className="mt-2.5 p-3.5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5">
+            <textarea
+              rows={4}
+              value={batchText}
+              onChange={(e) => setBatchText(e.target.value)}
+              disabled={isLoading}
+              placeholder={"Paste up to 10 video URLs (one per line)…\nhttps://youtu.be/...\nhttps://youtu.be/..."}
+              className="w-full rounded-xl bg-black/30 border border-white/10 px-3 py-2 text-xs text-white placeholder-white/30 focus:outline-none focus:border-primary/50 resize-y"
+            />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] text-white/40">
+                {batchText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).length}/10 URLs
+              </span>
+              <button
+                type="button"
+                onClick={handleBatchSubmit}
+                disabled={isLoading || !batchText.trim()}
+                className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-bold disabled:opacity-40 transition-all"
+              >
+                {isLoading ? "Queueing…" : "Queue All"}
+              </button>
+            </div>
+            {batchResults.length > 0 && (
+              <div className="space-y-1 max-h-32 overflow-y-auto">
+                {batchResults.map((r, i) => (
+                  <div key={`${r.url}-${i}`} className="flex items-center justify-between gap-2 text-[10px] px-2 py-1 rounded-lg bg-black/20">
+                    <span className="truncate text-white/60">{r.url}</span>
+                    <span className={r.status === 'queued' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                      {r.status === 'queued' ? 'Queued' : r.detail || r.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ── Status / Progress ── */}
         <AnimatePresence>

@@ -12,7 +12,7 @@ import {
   Volume2, ShieldAlert, BookmarkPlus, Trash2
 } from 'lucide-react';
 import { RetentionPredictor, RetentionCurveResult } from '@excerpt/clipping-core';
-import { getClipSocialMetadata, SocialMetadataBundle } from '@/lib/api';
+import { authFetch, getClipSocialMetadata, SocialMetadataBundle } from '@/lib/api';
 
 export type FramingMode = 'smart_crop' | 'fit_letterbox' | 'fit_headline' | 'split_stack' | 'ambient_blur' | 'face_focus';
 
@@ -34,6 +34,7 @@ export interface EditorRecipe {
   enableMicroSfx: boolean;
   enableVoiceDenoise: boolean;
   censorProfanity: boolean;
+  cropOffset?: number;
 }
 
 interface EditorSidebarProps {
@@ -169,6 +170,9 @@ const CAPTION_THEMES = [
   { id: 'Submagic', name: 'Submagic', desc: 'Bold, pink accents & emojis', style: 'text-[#ec4899] font-black' },
   { id: 'TikTok', name: 'TikTok Style', desc: 'High contrast yellow stroke', style: 'text-[#facc15] font-black tracking-tight' },
   { id: 'Hormozi', name: 'Alex Hormozi', desc: 'Yellow italic pop & rotation', style: 'text-[#eab308] font-black italic' },
+  { id: 'hormozi_pop', name: 'Hormozi Pop', desc: '128% tilt bounce impact', style: 'text-[#facc15] font-black italic uppercase' },
+  { id: 'neon_bounce', name: 'Neon Bounce', desc: 'Cyan glow pulse + 120% pop', style: 'text-[#22d3ee] font-black tracking-wide' },
+  { id: 'clean_minimal', name: 'Clean Minimal', desc: 'Calm cross-fade, zero bounce', style: 'text-slate-100 font-semibold' },
   { id: 'MrBeast', name: 'MrBeast Neon', desc: 'Neon green bold outline', style: 'text-[#22c55e] font-black uppercase' },
   { id: 'Neon', name: 'Cyber Neon', desc: 'Electric cyan glow effect', style: 'text-[#00ffff] font-black tracking-wider' },
   { id: 'Minimal', name: 'Minimalist', desc: 'Clean, elegant, white subtitle', style: 'text-white font-medium' },
@@ -354,6 +358,43 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
   const [internalMicroSfx, setInternalMicroSfx] = useState(false);
   const [internalVoiceDenoise, setInternalVoiceDenoise] = useState(false);
   const [internalCensorProfanity, setInternalCensorProfanity] = useState(false);
+  const [exportPackBusy, setExportPackBusy] = useState<string | null>(null);
+  const [copiedHookPack, setCopiedHookPack] = useState(false);
+
+  const handleDownloadAsset = useCallback(async (kind: 'srt' | 'vtt' | 'xml') => {
+    if (!clipId || exportPackBusy) return;
+    setExportPackBusy(kind);
+    try {
+      const endpoint =
+        kind === 'xml'
+          ? `/api/video/clips/${encodeURIComponent(clipId)}/xml`
+          : `/api/video/clips/${encodeURIComponent(clipId)}/subtitles?format=${kind}`;
+      const res = await authFetch(endpoint);
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = href;
+      a.download = kind === 'xml' ? `clip-${clipId}.fcpxml` : `clip-${clipId}.${kind}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(href);
+    } finally {
+      setExportPackBusy(null);
+    }
+  }, [clipId, exportPackBusy]);
+
+  const handleCopyHookPack = useCallback(async () => {
+    const title = (clipMeta?.title || 'Viral Clip').trim();
+    const hook = (clipMeta?.hook || '').trim();
+    const text = [title, hook, '#shorts #reels #viral'].filter(Boolean).join('\n\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedHookPack(true);
+      setTimeout(() => setCopiedHookPack(false), 1800);
+    } catch {}
+  }, [clipMeta]);
   const [recipes, setRecipes] = useState<EditorRecipe[]>([]);
   const [recipeName, setRecipeName] = useState('');
 
@@ -397,6 +438,7 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
       enableMicroSfx: effectiveMicroSfx,
       enableVoiceDenoise: effectiveVoiceDenoise,
       censorProfanity: effectiveCensorProfanity,
+      cropOffset,
     });
     setRecipes(next);
     setRecipeName('');
@@ -409,6 +451,9 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
     handleToggleMicroSfx(recipe.enableMicroSfx);
     handleToggleVoiceDenoise(recipe.enableVoiceDenoise);
     handleToggleCensorProfanity(recipe.censorProfanity);
+    if (typeof recipe.cropOffset === 'number' && Number.isFinite(recipe.cropOffset)) {
+      onChangeCropOffset(recipe.cropOffset);
+    }
   };
 
   const handleDeleteRecipe = (name: string) => {
@@ -1486,6 +1531,29 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
           {isExporting ? <Loader2 size={16} className="animate-spin text-neutral-950" aria-hidden="true" /> : <Download size={16} className="text-neutral-950" aria-hidden="true" />}
           {isExporting ? 'Preparing Download...' : `Export ${aspectRatio} · ${quality === 'high' ? '1080p' : '720p'}`}
         </Button>
+        {clipId && (
+          <div className="grid grid-cols-4 gap-1.5">
+            {(['srt', 'vtt', 'xml'] as const).map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => void handleDownloadAsset(kind)}
+                disabled={exportPackBusy !== null}
+                className="h-8 rounded-xl border border-[#1f2937] bg-[#111827] hover:border-primary/40 hover:text-white text-[9px] font-black uppercase tracking-wider text-slate-300 transition-all disabled:opacity-50"
+              >
+                {exportPackBusy === kind ? '...' : kind === 'xml' ? 'FCPXML' : kind.toUpperCase()}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => void handleCopyHookPack()}
+              className="h-8 rounded-xl border border-[#1f2937] bg-[#111827] hover:border-primary/40 hover:text-white text-[9px] font-black uppercase tracking-wider text-slate-300 transition-all flex items-center justify-center gap-1"
+            >
+              {copiedHookPack ? <Check size={10} className="text-emerald-400" /> : <Copy size={10} />}
+              {copiedHookPack ? 'Copied' : 'Hook'}
+            </button>
+          </div>
+        )}
         {isExporting && (
           <p className="text-[10px] text-center text-primary/80 animate-pulse font-semibold">
             Rendering cuts & subtitles — download will start automatically...

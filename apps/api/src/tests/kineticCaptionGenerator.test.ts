@@ -161,4 +161,23 @@ describe('KineticCaptionGenerator', () => {
         expect(content).toContain('F******');
         expect(content.toLowerCase()).not.toContain('fucking');
     });
+
+    it('emits distinct libass motion curves for hormozi_pop, neon_bounce, and clean_minimal', () => {
+        const words = [{ start: 0.1, end: 0.8, word: 'boom' }];
+
+        generator.generateASS(words, tempOutputFile, 'hormozi_pop', 2.0);
+        const pop = fs.readFileSync(tempOutputFile, 'utf-8');
+        expect(pop).toContain('\\frz-3');
+        expect(pop).toContain('\\fscx128');
+
+        generator.generateASS(words, tempOutputFile, 'neon_bounce', 2.0);
+        const neon = fs.readFileSync(tempOutputFile, 'utf-8');
+        expect(neon).toContain('\\blur3');
+        expect(neon).toContain('\\fscx120');
+
+        generator.generateASS(words, tempOutputFile, 'clean_minimal', 2.0);
+        const minimal = fs.readFileSync(tempOutputFile, 'utf-8');
+        expect(minimal).toContain('\\alpha&H60&');
+        expect(minimal).not.toContain('\\fscx128');
+    });
 });

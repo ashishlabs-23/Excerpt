@@ -76,7 +76,7 @@ export function resolveCaptionLayout(
         noSafePlacement,
     };
 }
-export type CaptionPreset = 'hormozi' | 'mrbeast' | 'neon' | 'minimalist' | 'submagic' | 'tiktok' | 'minimal' | 'dev_syntax' | 'aesthetic_serif';
+export type CaptionPreset = 'hormozi' | 'hormozi_pop' | 'mrbeast' | 'neon' | 'neon_bounce' | 'minimalist' | 'clean_minimal' | 'submagic' | 'tiktok' | 'minimal' | 'dev_syntax' | 'aesthetic_serif';
 
 const PROFANITY_REGEX = /^(fuck|fucking|fucked|fucker|shit|shitty|bitch|asshole|bastard|damn|dick|pussy|cunt)$/i;
 
@@ -154,7 +154,7 @@ export class KineticCaptionGenerator {
     }
 
     generateASS(
-        words: {start: number; end: number; word: string; speaker?: string; speakerId?: string}[],
+        words: { start: number; end: number; word: string; speaker?: string; speakerId?: string }[],
         outputPath: string,
         preset: CaptionPreset | string = 'submagic',
         clipDurationSec?: number,
@@ -189,7 +189,7 @@ export class KineticCaptionGenerator {
             outlineThickness = 4;
             shadowThickness = 1;
             fontSize = 52;
-        } else if (normalizedPreset === 'hormozi') {
+        } else if (normalizedPreset === 'hormozi' || normalizedPreset === 'hormozi_pop') {
             highlightColor = '&H0008B3EA&'; // Alex Hormozi Warm Gold/Yellow (#eab308)
             outlineThickness = 4;
             shadowThickness = 2;
@@ -200,7 +200,7 @@ export class KineticCaptionGenerator {
             outlineThickness = 4;
             shadowThickness = 2;
             fontSize = 52;
-        } else if (normalizedPreset === 'neon') {
+        } else if (normalizedPreset === 'neon' || normalizedPreset === 'neon_bounce') {
             highlightColor = '&H00FFFF00&'; // Electric Cyan (#00ffff)
             outlineThickness = 4;
             shadowThickness = 1;
@@ -216,7 +216,7 @@ export class KineticCaptionGenerator {
             shadowThickness = 1;
             fontSize = 48;
             isItalic = -1;
-        } else if (normalizedPreset === 'minimalist' || normalizedPreset === 'minimal') {
+        } else if (normalizedPreset === 'minimalist' || normalizedPreset === 'minimal' || normalizedPreset === 'clean_minimal') {
             highlightColor = '&H00FFFFFF&';
             outlineThickness = 2;
             shadowThickness = 0;
@@ -333,21 +333,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
         // Enforce strictly increasing start times to prevent overlaps/collisions
         for (let i = 0; i < words.length - 1; i++) {
-            if (words[i+1].start <= words[i].start) {
-                words[i+1].start = words[i].start + 0.01;
+            if (words[i + 1].start <= words[i].start) {
+                words[i + 1].start = words[i].start + 0.01;
             }
         }
 
         // Prevent overlapping by clamping end times to the start of the next word
         for (let i = 0; i < words.length - 1; i++) {
-            if (words[i].end > words[i+1].start) {
-                words[i].end = words[i+1].start;
+            if (words[i].end > words[i + 1].start) {
+                words[i].end = words[i + 1].start;
             }
         }
 
         // Group words into punchy, high-retention phrases (1-2 words, max 12 chars)
         // Prevents horizontal overflow on 9:16 vertical viewports
-        const phrases: {words: typeof words; start: number; end: number}[] = [];
+        const phrases: { words: typeof words; start: number; end: number }[] = [];
         let currentGroup: typeof words = [];
 
         for (let i = 0; i < words.length; i++) {
@@ -382,12 +382,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         phrases.forEach((phrase) => {
             phrase.words.forEach((activeW, activeIdx) => {
                 const startASS = this.formatTime(activeW.start);
-                
+
                 // Determine the next start time to end this word's highlight cleanly
                 const nextStart = phrase.words[activeIdx + 1]
                     ? phrase.words[activeIdx + 1].start
                     : phrase.end;
-                
+
                 // Ensure end time matches next start time to prevent overlap stack shifting in libass
                 const rawClampedEnd = nextStart > activeW.start ? nextStart : activeW.start + 0.01;
                 const clampedEndVal = clipDurationSec ? Math.min(clipDurationSec, rawClampedEnd) : rawClampedEnd;
@@ -395,14 +395,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 if (endASS === startASS || clampedEndVal <= activeW.start) {
                     return;
                 }
-                
+
                 // Active word has kinetic scale effect. Keep rendered captions
                 // typography-only; emoji glyph support varies by FFmpeg/libass
                 // font installation and can cause missing-box artifacts.
                 const phraseText = phrase.words.map((w, idx) => {
                     const cleanWord = w.word.toUpperCase();
                     const formatted = cleanWord;
-                    
+
                     if (idx === activeIdx) {
                         const rawClean = w.word.toLowerCase().replace(/[^a-z0-9$%]/g, '');
                         let wordHighlightColor = (multiSpeakerEnabled && w.speaker && speakerColorMap.get(w.speaker)) || highlightColor;
@@ -419,6 +419,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                             scalePop = 118;
                         }
 
+                        if (normalizedPreset === 'hormozi_pop') {
+                            return `{\\1c${wordHighlightColor}\\frz-3\\t(0,65,\\fscx128\\fscy128\\frz0)\\t(65,150,\\fscx100\\fscy100)}${formatted}{\\fscx100\\fscy100\\frz0\\1c&HFFFFFF&}`;
+                        }
+                        if (normalizedPreset === 'neon_bounce') {
+                            return `{\\1c${wordHighlightColor}\\bord6\\blur3\\t(0,80,\\fscx120\\fscy120\\blur1)\\t(80,180,\\fscx100\\fscy100\\bord4\\blur0)}${formatted}{\\fscx100\\fscy100\\bord4\\blur0\\1c&HFFFFFF&}`;
+                        }
+                        if (normalizedPreset === 'clean_minimal') {
+                            return `{\\1c${wordHighlightColor}\\alpha&H60&\\t(0,90,\\alpha&H00&)}${formatted}{\\alpha&H00&\\1c&HFFFFFF&}`;
+                        }
                         return `{\\1c${wordHighlightColor}\\t(0,70,\\fscx${scalePop}\\fscy${scalePop})\\t(70,140,\\fscx100\\fscy100)}${formatted}{\\fscx100\\fscy100\\1c&HFFFFFF&}`;
                     }
                     return formatted;

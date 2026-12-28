@@ -375,7 +375,8 @@ function ClipEditorContent() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement;
-      if (activeEl?.tagName === 'INPUT' || activeEl?.tagName === 'TEXTAREA') return;
+      const tag = activeEl?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (activeEl as HTMLElement)?.isContentEditable) return;
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         if (e.shiftKey) {
@@ -388,6 +389,20 @@ function ClipEditorContent() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
+      } else if (tag !== 'BUTTON' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const videoEl = document.querySelector('video');
+        if (!videoEl) return;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          if (videoEl.paused) void videoEl.play().catch(() => {});
+          else videoEl.pause();
+        } else if (e.key === '[') {
+          e.preventDefault();
+          videoEl.currentTime = Math.max(0, videoEl.currentTime - 1);
+        } else if (e.key === ']') {
+          e.preventDefault();
+          videoEl.currentTime = Math.min(videoEl.duration || Infinity, videoEl.currentTime + 1);
+        }
       }
     };
 
