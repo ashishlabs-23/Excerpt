@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -8,12 +8,15 @@ import {
   Wand2, Type, Maximize, Share2, Download, Loader2,
   Sparkles, Crop, Zap, TrendingUp, Clock, LayoutTemplate,
   Sliders, Image, FileCheck, Eye, Smartphone, RotateCcw,
-  Layers, ScanFace, Focus, Copy, Check, Flame, Activity, Gauge
+  Layers, ScanFace, Focus, Copy, Check, Flame, Activity, Gauge,
+  Volume2, ShieldAlert, BookmarkPlus, Trash2
 } from 'lucide-react';
 import { RetentionPredictor, RetentionCurveResult } from '@excerpt/clipping-core';
 import { getClipSocialMetadata, SocialMetadataBundle } from '@/lib/api';
 
 export type FramingMode = 'smart_crop' | 'fit_letterbox' | 'fit_headline' | 'split_stack' | 'ambient_blur' | 'face_focus';
+
+export const RECIPES_STORAGE_KEY = 'excerpt_recipes_v1';
 
 export interface ExportOptions {
   aspectRatio: '1080-1920' | '1920-1080';
@@ -21,6 +24,16 @@ export interface ExportOptions {
   format: 'mp4';
   framingMode?: string;
   cropOffset?: number;
+}
+
+export interface EditorRecipe {
+  name: string;
+  aspectRatio: ExportOptions['aspectRatio'];
+  framingMode: FramingMode;
+  captionStyle: string;
+  enableMicroSfx: boolean;
+  enableVoiceDenoise: boolean;
+  censorProfanity: boolean;
 }
 
 interface EditorSidebarProps {
@@ -32,6 +45,12 @@ interface EditorSidebarProps {
   onToggleBRoll?: (enabled: boolean) => void;
   /** Number of B-roll segments detected in this clip (0 = nothing detected) */
   bRollSegmentCount?: number;
+  enableMicroSfx?: boolean;
+  onToggleMicroSfx?: (enabled: boolean) => void;
+  enableVoiceDenoise?: boolean;
+  onToggleVoiceDenoise?: (enabled: boolean) => void;
+  censorProfanity?: boolean;
+  onToggleCensorProfanity?: (enabled: boolean) => void;
 
   onExport: (opts: ExportOptions) => void;
   isExporting: boolean;
@@ -164,6 +183,126 @@ const ACCENT_COLORS = [
   { label: 'White', value: '#ffffff', bg: 'bg-white' },
 ];
 
+const VALID_FRAMING_MODES: readonly FramingMode[] = [
+  'smart_crop',
+  'fit_letterbox',
+  'fit_headline',
+  'split_stack',
+  'ambient_blur',
+  'face_focus',
+];
+
+function resolveStorage<T>(storage?: T | null): T | Storage | null {
+  if (storage !== undefined) return storage;
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeRecipe(raw: unknown): EditorRecipe | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+  if (!name) return null;
+
+  const aspectRatio: ExportOptions['aspectRatio'] =
+    rec.aspectRatio === '1920-1080' || rec.aspectRatio === '16:9' || rec.aspectRatio === '1920x1080'
+      ? '1920-1080'
+      : '1080-1920';
+
+  let framingMode: FramingMode = 'smart_crop';
+  if (rec.framingMode === 'fit_blur') {
+    framingMode = 'ambient_blur';
+  } else if (
+    typeof rec.framingMode === 'string' &&
+    (VALID_FRAMING_MODES as readonly string[]).includes(rec.framingMode)
+  ) {
+    framingMode = rec.framingMode as FramingMode;
+  }
+
+  const rawCaptionStyle = typeof rec.captionStyle === 'string' ? rec.captionStyle.trim().toLowerCase() : '';
+  const matchedTheme = CAPTION_THEMES.find(t => t.id.toLowerCase() === rawCaptionStyle);
+  const captionStyle = matchedTheme ? matchedTheme.id : 'Submagic';
+
+  return {
+    name,
+    aspectRatio,
+    framingMode,
+    captionStyle,
+    enableMicroSfx: Boolean(rec.enableMicroSfx),
+    enableVoiceDenoise: Boolean(rec.enableVoiceDenoise),
+    censorProfanity: Boolean(rec.censorProfanity),
+  };
+}
+
+export function loadRecipesFromStorage(storage?: Pick<Storage, 'getItem'> | null): EditorRecipe[] {
+  const store = resolveStorage(storage);
+  if (!store) return [];
+  try {
+    const raw = store.getItem(RECIPES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const recipes: EditorRecipe[] = [];
+    for (const item of parsed) {
+      const normalized = normalizeRecipe(item);
+      if (!normalized) continue;
+      const key = normalized.name.trim().toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      recipes.push(normalized);
+    }
+    return recipes;
+  } catch {
+    return [];
+  }
+}
+
+export function saveRecipeToStorage(
+  recipe: EditorRecipe,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null
+): EditorRecipe[] {
+  const store = resolveStorage(storage);
+  const existing = loadRecipesFromStorage(store);
+  const normalized = normalizeRecipe(recipe);
+  if (!normalized) return existing;
+
+  const targetKey = normalized.name.trim().toLowerCase();
+  const next = [normalized, ...existing.filter(r => r.name.trim().toLowerCase() !== targetKey)];
+  if (store) {
+    try {
+      store.setItem(RECIPES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage write errors (QuotaExceededError / SecurityError)
+    }
+  }
+  return next;
+}
+
+export function deleteRecipeFromStorage(
+  name: string,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null
+): EditorRecipe[] {
+  const store = resolveStorage(storage);
+  const existing = loadRecipesFromStorage(store);
+  const targetKey = typeof name === 'string' ? name.trim().toLowerCase() : '';
+  if (!targetKey) return existing;
+
+  const next = existing.filter(r => r.name.trim().toLowerCase() !== targetKey);
+  if (store) {
+    try {
+      store.setItem(RECIPES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage write errors (QuotaExceededError / SecurityError)
+    }
+  }
+  return next;
+}
+
 export const EditorSidebar: React.FC<EditorSidebarProps> = ({
   captionsEnabled,
   onToggleCaptions,
@@ -172,6 +311,12 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
   bRollEnabled = false,
   onToggleBRoll = () => {},
   bRollSegmentCount = 0,
+  enableMicroSfx,
+  onToggleMicroSfx,
+  enableVoiceDenoise,
+  onToggleVoiceDenoise,
+  censorProfanity,
+  onToggleCensorProfanity,
   onExport,
   isExporting,
   onRerender,
@@ -200,17 +345,75 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
   readinessScore,
   socialPreviewMode,
   onChangeSocialPreviewMode,
-  aspectRatio: controlledAspect = '1080-1920',
+  aspectRatio: controlledAspect,
   onChangeAspectRatio,
 }) => {
   const [activeTab, setActiveTab] = useState<'ai' | 'captions' | 'crop' | 'publish'>('ai');
   const [internalAspect, setInternalAspect] = useState<ExportOptions['aspectRatio']>('1080-1920');
   const [quality, setQuality] = useState<ExportOptions['quality']>('high');
+  const [internalMicroSfx, setInternalMicroSfx] = useState(false);
+  const [internalVoiceDenoise, setInternalVoiceDenoise] = useState(false);
+  const [internalCensorProfanity, setInternalCensorProfanity] = useState(false);
+  const [recipes, setRecipes] = useState<EditorRecipe[]>([]);
+  const [recipeName, setRecipeName] = useState('');
 
-  const aspectRatio = controlledAspect || internalAspect;
+  useEffect(() => {
+    setRecipes(loadRecipesFromStorage());
+  }, []);
+
+  const aspectRatio = controlledAspect ?? internalAspect;
   const setAspectRatio = (val: ExportOptions['aspectRatio']) => {
     setInternalAspect(val);
     if (onChangeAspectRatio) onChangeAspectRatio(val);
+  };
+
+  const effectiveMicroSfx = enableMicroSfx ?? internalMicroSfx;
+  const effectiveVoiceDenoise = enableVoiceDenoise ?? internalVoiceDenoise;
+  const effectiveCensorProfanity = censorProfanity ?? internalCensorProfanity;
+
+  const handleToggleMicroSfx = (enabled: boolean) => {
+    setInternalMicroSfx(enabled);
+    onToggleMicroSfx?.(enabled);
+  };
+
+  const handleToggleVoiceDenoise = (enabled: boolean) => {
+    setInternalVoiceDenoise(enabled);
+    onToggleVoiceDenoise?.(enabled);
+  };
+
+  const handleToggleCensorProfanity = (enabled: boolean) => {
+    setInternalCensorProfanity(enabled);
+    onToggleCensorProfanity?.(enabled);
+  };
+
+  const handleSaveRecipe = () => {
+    const trimmed = recipeName.trim();
+    if (!trimmed) return;
+    const next = saveRecipeToStorage({
+      name: trimmed,
+      aspectRatio,
+      framingMode,
+      captionStyle,
+      enableMicroSfx: effectiveMicroSfx,
+      enableVoiceDenoise: effectiveVoiceDenoise,
+      censorProfanity: effectiveCensorProfanity,
+    });
+    setRecipes(next);
+    setRecipeName('');
+  };
+
+  const handleApplyRecipe = (recipe: EditorRecipe) => {
+    setAspectRatio(recipe.aspectRatio);
+    onChangeFramingMode(recipe.framingMode);
+    onChangeCaptionStyle(recipe.captionStyle);
+    handleToggleMicroSfx(recipe.enableMicroSfx);
+    handleToggleVoiceDenoise(recipe.enableVoiceDenoise);
+    handleToggleCensorProfanity(recipe.censorProfanity);
+  };
+
+  const handleDeleteRecipe = (name: string) => {
+    const next = deleteRecipeFromStorage(name);
+    setRecipes(next);
   };
 
   const handleExport = () => onExport({
@@ -591,7 +794,133 @@ export const EditorSidebar: React.FC<EditorSidebarProps> = ({
                 />
               </div>
 
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-lg bg-[#1a2235] text-amber-400">
+                    <Sparkles size={15} aria-hidden="true" />
+                  </div>
+                  <div>
+                    <span className="text-sm font-bold text-[#e0e5f6] block">Micro SFX</span>
+                    <span className="text-[9px] text-slate-400 block font-medium">Subtle kinetic transition accents</span>
+                  </div>
+                </div>
+                <Switch
+                  aria-label="Toggle micro SFX"
+                  checked={effectiveMicroSfx}
+                  onCheckedChange={handleToggleMicroSfx}
+                />
+              </div>
 
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-lg bg-[#1a2235] text-cyan-400">
+                    <Volume2 size={15} aria-hidden="true" />
+                  </div>
+                  <div>
+                    <span className="text-sm font-bold text-[#e0e5f6] block">Voice Denoise (afftdn)</span>
+                    <span className="text-[9px] text-slate-400 block font-medium">FFT noise floor cleanup</span>
+                  </div>
+                </div>
+                <Switch
+                  aria-label="Toggle voice denoise"
+                  checked={effectiveVoiceDenoise}
+                  onCheckedChange={handleToggleVoiceDenoise}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 rounded-lg bg-[#1a2235] text-rose-400">
+                    <ShieldAlert size={15} aria-hidden="true" />
+                  </div>
+                  <div>
+                    <span className="text-sm font-bold text-[#e0e5f6] block">Censor Profanity</span>
+                    <span className="text-[9px] text-slate-400 block font-medium">Mask explicit words in captions</span>
+                  </div>
+                </div>
+                <Switch
+                  aria-label="Toggle censor profanity"
+                  checked={effectiveCensorProfanity}
+                  onCheckedChange={handleToggleCensorProfanity}
+                />
+              </div>
+
+            </div>
+
+            {/* Recipes Presets */}
+            <div className="p-4 rounded-2xl bg-[#111827] border border-[#1f2937] space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="text-[9px] text-slate-400 font-black uppercase tracking-[0.2em] flex items-center gap-1.5">
+                  <BookmarkPlus size={11} className="text-primary" aria-hidden="true" />
+                  <span>Recipes</span>
+                </div>
+                <span className="text-[9px] text-slate-400 font-mono">{recipes.length} saved</span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  aria-label="Recipe name"
+                  placeholder="Recipe name..."
+                  value={recipeName}
+                  onChange={(e) => setRecipeName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleSaveRecipe();
+                    }
+                  }}
+                  className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-primary/50"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveRecipe}
+                  disabled={!recipeName.trim()}
+                  className="h-8 px-3 rounded-lg bg-primary/15 hover:bg-primary/25 border border-primary/40 text-[10px] font-black uppercase tracking-wider text-primary disabled:opacity-40 disabled:cursor-not-allowed transition-all shrink-0"
+                >
+                  Save Recipe
+                </button>
+              </div>
+
+              {recipes.length > 0 ? (
+                <div className="space-y-1.5 pt-1">
+                  {recipes.map(recipe => (
+                    <div
+                      key={recipe.name.trim().toLowerCase()}
+                      className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-[#0d1425] border border-white/5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <span className="text-xs font-bold text-[#e0e5f6] block truncate">{recipe.name}</span>
+                        <span className="text-[9px] text-slate-400 block truncate">
+                          {recipe.aspectRatio} · {recipe.captionStyle}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleApplyRecipe(recipe)}
+                          className="px-2 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-[10px] font-bold text-emerald-300 transition-all"
+                        >
+                          Apply
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRecipe(recipe.name)}
+                          aria-label={`Delete recipe ${recipe.name}`}
+                          className="px-2 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-[10px] font-bold text-rose-300 transition-all flex items-center gap-1"
+                        >
+                          <Trash2 size={11} aria-hidden="true" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[10px] text-slate-400">
+                  Save your current aspect, framing, caption style, and audio settings as a reusable preset.
+                </p>
+              )}
             </div>
 
             {/* Aspect ratios */}

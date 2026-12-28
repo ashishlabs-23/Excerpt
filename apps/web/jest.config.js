@@ -8,6 +8,7 @@ module.exports = {
     '**/src/__tests__/**/upload.test.ts',
     '**/src/__tests__/**/AudioWaveformTimeline.test.tsx',
     '**/src/__tests__/**/EditorSidebarInnovations.test.tsx',
+    '**/src/__tests__/**/EditorSidebarRecipes.test.tsx',
     '**/src/__tests__/**/SystemAlerts.test.tsx',
   ],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json', 'node'],

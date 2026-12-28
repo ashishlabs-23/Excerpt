@@ -161,7 +161,9 @@ export async function processRenderJob(renderJob: any) {
       hookText,
     });
     
-    const cachedRender = process.env.BYPASS_RENDER_CACHE === 'true' ? null : await db.getRenderCache(candidateHash);
+    const cachedRender = (process.env.BYPASS_RENDER_CACHE === 'true' || payload.enableVoiceDenoise === true)
+      ? null
+      : await db.getRenderCache(candidateHash);
     if (cachedRender && cachedRender.storage_path) {
       console.log(`[RenderWorker]: ⚡ L5 Cache HIT for clip ${clipId}. Validating cached artifact before reuse...`);
       const cachedCheck = await storage.verifyPlayableArtifact(cachedRender.storage_path);
@@ -443,6 +445,7 @@ export async function processRenderJob(renderJob: any) {
         generationMode,
         aspectRatio: is169 ? '16:9' : ((payload.aspectRatio as '9:16' | '1:1' | '16:9') || '9:16'),
         framingMode: effectiveFramingMode,
+        enableVoiceDenoise: payload.enableVoiceDenoise === true,
         enableMicroSfx: payload.enableMicroSfx === true,
         sfxCues: payload.enableMicroSfx === true
           ? (Array.isArray(payload.sfxCues) && payload.sfxCues.length > 0
@@ -682,13 +685,15 @@ export async function processRenderJob(renderJob: any) {
       }
 
       // Save to Render Cache
-      try {
-        await db.setRenderCache({
-          candidate_hash: candidateHash,
-          storage_path: storageKey,
-          thumbnail_path: thumbStorageKey
-        });
-      } catch {}
+      if (payload.enableVoiceDenoise !== true) {
+        try {
+          await db.setRenderCache({
+            candidate_hash: candidateHash,
+            storage_path: storageKey,
+            thumbnail_path: thumbStorageKey
+          });
+        } catch {}
+      }
 
       // 6. Cleanup Local Temp Files (Eager unlinking to prevent disk leaks)
       try {

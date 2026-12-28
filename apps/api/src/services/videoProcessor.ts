@@ -223,7 +223,39 @@ export interface SinglePassRenderOptions {
   enableSilenceCompression?: boolean;
   forcedHw?: string;
   enableMicroSfx?: boolean;
+  enableVoiceDenoise?: boolean;
   sfxCues?: Array<{ file: 'pop_subtle.wav' | 'whoosh_soft.wav' | 'riser_short.wav'; atMs: number; volume?: number }>;
+}
+
+export interface SinglePassAudioFilterOptions {
+  enableVoiceDenoise?: boolean;
+  selectCond?: string | null;
+  audioFadeInSec?: number;
+  audioFadeOutSec?: number;
+  effectiveDuration: number;
+}
+
+export function buildSinglePassAudioFilterParts(options: SinglePassAudioFilterOptions): string[] {
+  const fadeInSec = options.audioFadeInSec ?? 0.035;
+  const fadeOutSec = options.audioFadeOutSec ?? 0.035;
+  const fadeStart = Math.max(0, options.effectiveDuration - fadeOutSec);
+  const audioFilterParts = [
+    'asetpts=PTS-STARTPTS',
+    'aresample=async=1',
+    'highpass=f=80',
+  ];
+  if (options.enableVoiceDenoise === true) {
+    audioFilterParts.push('afftdn=nr=12:nf=-40:tn=1');
+  }
+  if (options.selectCond) {
+    audioFilterParts.push(`aselect='${options.selectCond}',asetpts=N/SR/TB`);
+  }
+  audioFilterParts.push(
+    `afade=t=in:st=0:d=${fadeInSec}:curve=hsin`,
+    `afade=t=out:st=${fadeStart.toFixed(3)}:d=${fadeOutSec}:curve=hsin`,
+    'loudnorm=I=-16:TP=-1.5:LRA=11:linear=false'
+  );
+  return audioFilterParts;
 }
 
 export type RenderClipOptions = SinglePassRenderOptions;
@@ -1262,23 +1294,13 @@ export class VideoProcessor {
         }
 
         // 5. Audio Dynamic Range & Loudness Normalization + Parameterized Anti-Pop Envelope
-        const fadeInSec = (options as any)?.audioFadeInSec ?? 0.035;
-        const fadeOutSec = (options as any)?.audioFadeOutSec ?? 0.035;
-        const fadeStart = Math.max(0, effectiveDuration - fadeOutSec);
-        const audioFilterParts = [
-          'asetpts=PTS-STARTPTS',
-          'aresample=async=1',
-          'highpass=f=80',
-        ];
-        if (selectCond) {
-          audioFilterParts.push(`aselect='${selectCond}',asetpts=N/SR/TB`);
-        }
-        audioFilterParts.push(
-          `afade=t=in:st=0:d=${fadeInSec}:curve=hsin`,
-          `afade=t=out:st=${fadeStart.toFixed(3)}:d=${fadeOutSec}:curve=hsin`,
-          'loudnorm=I=-16:TP=-1.5:LRA=11:linear=false'
-        );
-        const audioFilter = audioFilterParts.join(',');
+        const audioFilter = buildSinglePassAudioFilterParts({
+          enableVoiceDenoise: options.enableVoiceDenoise === true,
+          selectCond,
+          audioFadeInSec: (options as any)?.audioFadeInSec,
+          audioFadeOutSec: (options as any)?.audioFadeOutSec,
+          effectiveDuration,
+        }).join(',');
 
         const hasAudio = await this.hasAudioStream(inputPath);
         const ALLOWED_SFX_FILES = new Set(['pop_subtle.wav', 'whoosh_soft.wav', 'riser_short.wav']);

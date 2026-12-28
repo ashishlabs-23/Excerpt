@@ -26,6 +26,7 @@ import { concurrentJobCap } from '../middleware/concurrentJobCap';
 import { validateVideoUrlMiddleware } from '../middleware/validateVideoUrl';
 import { verifyUploadedMedia } from '../validation/fileValidation';
 import { SocialMetadataGenerator } from '../services/intelligence/SocialMetadataGenerator';
+import { buildFcpxml19 } from '../services/fcpxmlExport';
 
 const router: Router = Router();
 const purgeEnabled =
@@ -1393,6 +1394,98 @@ router.get('/clips/:clipId/subtitles', requireUserJWT, async (req: Request, res:
   } catch (error: any) {
     console.error(`[VideoRoute]: Subtitle export failed for ${clipId}:`, error);
     return res.status(500).json({ error: 'Failed to export subtitles' });
+  }
+});
+
+router.get('/clips/:clipId/xml', requireUserJWT, async (req: Request, res: Response) => {
+  const clipId = String(req.params.clipId);
+  const toFiniteNum = (v: unknown): number | undefined => {
+    if (v === null || v === undefined || v === '' || typeof v === 'boolean') return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  const isHttpUrl = (v: unknown): v is string => {
+    if (typeof v !== 'string' || !v.trim()) return false;
+    try {
+      const parsed = new URL(v);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  };
+
+  try {
+    const clip = await fetchClipAnywhere(clipId);
+    if (!clip) {
+      return res.status(404).json({ error: 'Clip not found' });
+    }
+    if (!denyUnlessOwner(getClipOwnerId(clip), req.user.id, res, 'clip')) {
+      return;
+    }
+
+    const startMs = toFiniteNum(clip.startMs);
+    const endMs = toFiniteNum(clip.endMs);
+    const durationMs = toFiniteNum(clip.durationMs);
+
+    const startSec =
+      toFiniteNum(clip.start_time) ??
+      toFiniteNum(clip.startTime) ??
+      (startMs !== undefined ? startMs / 1000 : 0);
+
+    const endSec =
+      toFiniteNum(clip.end_time) ??
+      toFiniteNum(clip.endTime) ??
+      (endMs !== undefined
+        ? endMs / 1000
+        : durationMs !== undefined
+          ? startSec + durationMs / 1000
+          : startSec + 30);
+
+    const sourceDurationSec =
+      toFiniteNum(clip.metadata?.source_duration_sec) ??
+      toFiniteNum(clip.metadata?.sourceDuration) ??
+      toFiniteNum(clip.source_duration);
+
+    const title = clip.title || clip.metadata?.title || `Excerpt Clip ${clipId}`;
+    const aspectRatio = clip.metadata?.aspectRatio || clip.aspect_ratio;
+
+    let src: string | undefined;
+    let isSourceMedia = false;
+    const sourceVideoUrl = clip.metadata?.source_artifact?.source_video_url;
+    if (isHttpUrl(sourceVideoUrl)) {
+      src = sourceVideoUrl;
+      isSourceMedia = true;
+    } else {
+      const signedClip = await signClip(clip);
+      const signedCandidate = signedClip?.video_url || clip.video_url;
+      if (isHttpUrl(signedCandidate)) {
+        src = signedCandidate;
+        isSourceMedia = false;
+      }
+    }
+
+    let built: ReturnType<typeof buildFcpxml19>;
+    try {
+      built = buildFcpxml19({
+        clipId,
+        title,
+        src,
+        isSourceMedia,
+        startSec,
+        endSec,
+        sourceDurationSec,
+        aspectRatio,
+      });
+    } catch {
+      return res.status(400).json({ error: 'Invalid clip time range' });
+    }
+
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${built.filename}"`);
+    return res.status(200).send(built.xml);
+  } catch (error: any) {
+    console.error(`[VideoRoute]: FCPXML export failed for ${clipId}:`, error);
+    return res.status(500).json({ error: 'Failed to export FCPXML' });
   }
 });
 
