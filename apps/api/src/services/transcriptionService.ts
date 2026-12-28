@@ -326,6 +326,35 @@ export class TranscriptionService {
         return this._transcribeChunk(audioPath, options, retryAttempt + 1);
       }
 
+      // Single-step OpenAI Whisper fallback when Groq auth/quota fails and OPENAI_API_KEY is configured
+      if ((response.status === 401 || response.status === 403 || response.status === 429) && process.env.OPENAI_API_KEY) {
+        console.warn(`[TranscriptionService]: Groq returned ${response.status}; trying OpenAI Whisper fallback...`);
+        try {
+          const oaForm = new FormData();
+          oaForm.append("file", fileBlob, fileName);
+          oaForm.append("model", "whisper-1");
+          oaForm.append("response_format", "verbose_json");
+          oaForm.append("timestamp_granularities[]", "word");
+          oaForm.append("timestamp_granularities[]", "segment");
+          const oaResp = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+            method: "POST",
+            headers: { "Authorization": `Bearer ${process.env.OPENAI_API_KEY}` },
+            body: oaForm as any,
+            signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
+          });
+          if (oaResp.ok) {
+            const oaData = await oaResp.json() as any;
+            circuitBreaker.recordSuccess();
+            console.log(`[TranscriptionService]: OpenAI Whisper fallback succeeded in ${Date.now() - chunkStart}ms.`);
+            return oaData;
+          }
+          const oaBody = await oaResp.text();
+          console.error(`[TranscriptionService]: OpenAI Whisper fallback failed status=${oaResp.status} body=${oaBody.slice(0, 200)}`);
+        } catch (oaErr: any) {
+          console.error(`[TranscriptionService]: OpenAI Whisper fallback error: ${oaErr.message}`);
+        }
+      }
+
       const code = 'WHISPER_HTTP_ERROR';
       circuitBreaker.recordFailure(code);
 
