@@ -26,6 +26,16 @@ interface ProcessingStateProps {
 }
 
 export const ProcessingState: React.FC<ProcessingStateProps> = ({ status, progress, error, stageLabel }) => {
+  const [elapsedSec, setElapsedSec] = React.useState(0);
+  const isTerminal = status === 'completed' || status === 'failed' || status === 'dead_letter' || status === 'cancelled';
+
+  React.useEffect(() => {
+    if (isTerminal) return;
+    const t = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [isTerminal]);
+
+  const elapsedLabel = `${String(Math.floor(elapsedSec / 60)).padStart(2, '0')}:${String(elapsedSec % 60).padStart(2, '0')}`;
   const steps = [
     { key: 'initiating', label: 'Initialization', desc: 'Preparing scratch workspace and resources', icon: Loader2 },
     { key: 'processing', label: 'Media Download', desc: 'Acquiring video streams securely', icon: Download },
@@ -89,6 +99,12 @@ export const ProcessingState: React.FC<ProcessingStateProps> = ({ status, progre
               <h2 className="text-2xl font-black text-white uppercase italic tracking-tight">
                 Live Status Tracker
               </h2>
+              {!isTerminal && (
+                <p className="text-xs text-white/50 mt-1 font-mono">
+                  Elapsed {elapsedLabel}
+                  {elapsedSec >= 90 ? ' · Still working — long videos typically take 3–6 min.' : ''}
+                </p>
+              )}
             </div>
 
             <div className="relative pl-6 space-y-6 border-l border-white/5">

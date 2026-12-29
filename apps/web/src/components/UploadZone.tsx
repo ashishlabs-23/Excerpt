@@ -45,9 +45,19 @@ function isValidHttpUrl(value: string) {
   }
 }
 
-function getFriendlyErrorMessage(error: unknown) {
+export function getFriendlyErrorMessage(error: unknown) {
   const message =
     error instanceof Error ? error.message : "We couldn't start processing.";
+  if (/age.?restrict|confirm your age|sign in to confirm/i.test(message))
+    return "This video is age-restricted or requires sign-in. Download it and upload the MP4 directly instead.";
+  if (/private video|unavailable|removed|deleted/i.test(message))
+    return "This video is private or unavailable. Use a public URL or upload the MP4 directly.";
+  if (/live stream|livestream|is live|premiere/i.test(message))
+    return "Live streams aren't supported yet. Try again after the stream ends or upload the recording.";
+  if (/bot|captcha|429|rate.?limit|cookies/i.test(message))
+    return "The video host temporarily blocked automated download. Wait a moment or upload the MP4 directly.";
+  if (/timeout|timed out|aborted/i.test(message))
+    return "The server took too long to respond (it may have been waking up). Please retry in a few seconds.";
   if (/valid video url|valid youtube url/i.test(message))
     return "Please paste a valid public video URL.";
   if (/only video uploads/i.test(message)) return "Please choose a video file.";
@@ -81,7 +91,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
   const [generationMode, setGenerationMode] = useState<'draft' | 'quality'>("draft");
   const [aspectRatio, setAspectRatio] = useState<'1080-1920' | '1920-1080'>('1080-1920');
   const [framingMode, setFramingMode] = useState<'fit_headline' | 'fit_letterbox' | 'smart_crop' | 'fit_blur' | 'face_focus' | 'split_stack' | 'widescreen'>('smart_crop');
-  const [captionPreset, setCaptionPreset] = useState<'tiktok' | 'submagic' | 'hormozi' | 'minimal'>('tiktok');
+  const [captionPreset, setCaptionPreset] = useState<'tiktok' | 'submagic' | 'hormozi' | 'hormozi_pop' | 'neon_bounce' | 'mrbeast' | 'minimal' | 'clean_minimal'>('tiktok');
   const [momentPrompt, setMomentPrompt] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<{
@@ -96,6 +106,11 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
   const fileInputRef = useRef<HTMLInputElement>(null);
   const activeRequestRef = useRef<"url" | "file" | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Silent cold-start warm-up ping so Render Free wakes while the user pastes a URL
+  useEffect(() => {
+    void fetch(apiUrl("/health")).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (initialUrl) setUrl(initialUrl);
@@ -188,7 +203,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
         message: `Queued ${queuedCount}/${urls.length} videos!`,
         type: queuedCount > 0 ? "success" : "error",
       });
-      if (firstJobId) {
+      if (urls.length === 1 && firstJobId) {
         setTimeout(() => onUploadComplete(firstJobId as string), 900);
       }
     } finally {
@@ -207,6 +222,9 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
     activeRequestRef.current = "url";
     setIsLoading(true);
     setUploadStatus({ progress: 5, message: "Connecting to source…", type: "uploading" });
+    const wakeTimer = window.setTimeout(() => {
+      setUploadStatus({ progress: 10, message: "Server waking up (~30s)… hang tight!", type: "uploading" });
+    }, 4000);
     try {
       const response = await authFetch("/api/video/generate-clips", {
         method: "POST",
@@ -240,6 +258,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
     } catch (error: any) {
       setUploadStatus({ progress: 0, message: getFriendlyErrorMessage(error), type: "error" });
     } finally {
+      window.clearTimeout(wakeTimer);
       setIsLoading(false);
       activeRequestRef.current = null;
     }
@@ -543,8 +562,21 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                 {batchResults.map((r, i) => (
                   <div key={`${r.url}-${i}`} className="flex items-center justify-between gap-2 text-[10px] px-2 py-1 rounded-lg bg-black/20">
                     <span className="truncate text-white/60">{r.url}</span>
-                    <span className={r.status === 'queued' ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                      {r.status === 'queued' ? 'Queued' : r.detail || r.status}
+                    <span className={r.status === 'queued' ? 'text-emerald-400 font-bold flex items-center gap-1.5' : 'text-rose-400 font-bold'}>
+                      {r.status === 'queued' ? (
+                        <>
+                          <span>Queued</span>
+                          {r.detail && (
+                            <button
+                              type="button"
+                              onClick={() => onUploadComplete(r.detail as string)}
+                              className="underline text-primary hover:text-white"
+                            >
+                              View →
+                            </button>
+                          )}
+                        </>
+                      ) : (r.detail || r.status)}
                     </span>
                   </div>
                 ))}
@@ -763,6 +795,10 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
                       <option value="tiktok">✨ TikTok Pop (High-Contrast Yellow & Emojis)</option>
                       <option value="submagic">💖 Submagic Vibrant (Hot Pink & Bold Stroke)</option>
                       <option value="hormozi">👑 Alex Hormozi (Gold Italic Punch)</option>
+                      <option value="hormozi_pop">🔥 Hormozi Pop (128% Tilt Bounce)</option>
+                      <option value="neon_bounce">⚡ Neon Bounce (Cyan Glow Pulse)</option>
+                      <option value="mrbeast">🦖 MrBeast Neon (Green Bold Outline)</option>
+                      <option value="clean_minimal">🕊️ Clean Minimal (Calm Cross-Fade)</option>
                       <option value="minimal">⚪ Minimal Clean (White Lower-Third)</option>
                     </select>
                     <p className="text-[10px] text-white/40 mt-1.5 leading-relaxed">
@@ -974,7 +1010,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
           <span className="w-0.5 h-3 bg-white/10 rounded-full" />
           <span className="flex items-center gap-1.5">
             <Upload size={9} />
-            Up to 2GB
+            Up to 2GB (direct cloud upload)
           </span>
         </div>
       </div>
