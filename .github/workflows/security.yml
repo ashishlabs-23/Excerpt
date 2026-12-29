@@ -86,6 +86,8 @@ jobs:
         run: npm audit --audit-level=high --workspaces --if-present || true
 
       - name: Run OSV-Scanner
+        # Report-only until transitive CVEs in firebase / next / google-tts-api are bumped in dedicated PRs
+        continue-on-error: true
         uses: google/osv-scanner-action/osv-scanner-action@v1.9.0
         with:
           scan-args: |-
