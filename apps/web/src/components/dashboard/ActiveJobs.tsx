@@ -1,7 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { VideoJob, VideoJobStatus } from '@excerpt/clipping-core';
 import { getJobStatusMeta } from '../../lib/jobStatus';
-import { useRealtimeSync, ConnectionStatus } from '../../lib/useRealtimeSync';
 
 export interface ActiveJobsProps {
   jobs: VideoJob[];
@@ -29,7 +28,14 @@ export const ActiveJobCard: React.FC<{ job: VideoJob; onRetryJob?: (id: string) 
   mockChannelSpy
 }) => {
   const meta = getJobStatusMeta(job.status);
-  const { connectionStatus } = useRealtimeSync({ jobId: job.id, mockChannelSpy });
+
+  useEffect(() => {
+    return () => {
+      if (typeof mockChannelSpy?.unsubscribe === 'function') {
+        mockChannelSpy.unsubscribe();
+      }
+    };
+  }, [mockChannelSpy]);
 
   // Calculate current stage index out of 11 pipeline stages
   const currentStageIndex = STAGE_ORDER.indexOf(job.status);
@@ -50,14 +56,6 @@ export const ActiveJobCard: React.FC<{ job: VideoJob; onRetryJob?: (id: string) 
 
   return (
     <div className="p-5 rounded-xl bg-slate-900 border border-slate-800 shadow-md space-y-4">
-      {/* Realtime Disconnect Warning Banner */}
-      {connectionStatus === 'reconnecting' && (
-        <div className="px-3 py-1.5 rounded bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center space-x-2">
-          <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-          <span>Realtime connection lost. Reconnecting to live updates...</span>
-        </div>
-      )}
-
       {/* Header Row */}
       <div className="flex justify-between items-center">
         <div>

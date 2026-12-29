@@ -12,7 +12,6 @@ import { RecentClips } from "@/components/RecentClips";
 import { ActiveJobs } from "@/components/ActiveJobs";
 import { HowItWorksModal } from "@/components/HowItWorksModal";
 import { authFetch } from "@/lib/api";
-import { useRealtimeSync } from "@/lib/useRealtimeSync";
 import { AuthGate } from "@/components/AuthGate";
 import { useDashboard } from "@/lib/useDashboard";
 import { PipelineHealthMonitor } from "@/components/PipelineHealthMonitor";
@@ -240,34 +239,6 @@ export default function DashboardPage() {
       setLastJobId(null);
     }
   };
-
-  useRealtimeSync({
-    jobId: lastJobId || (activeJob ? activeJob.id : null),
-    onUpdate: (payload: any) => {
-      console.log('[Dashboard Realtime]: Status change payload received:', payload);
-      const row = payload?.new || payload;
-      if (!row || !row.status) return;
-
-      const normalizedStatus = row.status === 'success' ? 'completed' : row.status;
-      const mappedStage = row.stage_label || row.stage || undefined;
-
-      setActiveJob((prev: any) =>
-        mergeMonotonicJobState(prev, {
-          ...row,
-          status: normalizedStatus,
-          progress: typeof row.progress === 'number' ? row.progress : prev?.progress,
-          stage_label: mappedStage || prev?.stage_label,
-          stage: mappedStage || prev?.stage,
-          error: row.error || row.failed_reason || prev?.error,
-          failedReason: row.failed_reason || row.error || prev?.failedReason,
-        })
-      );
-
-      if (isTerminalJobStatus(row.status)) {
-        hydrateTerminalStatus(row.id || lastJobId!);
-      }
-    }
-  });
 
   return (
     <AuthGate>
