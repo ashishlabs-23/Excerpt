@@ -82,12 +82,13 @@ export class QueueService {
       console.warn(`[QueueService]: Firestore write non-fatal warning: ${fbErr.message}`);
     }
 
-    // 2. Queue in Supabase (worker execution queue polled by videoWorker, with graceful local fallback)
-    try {
-      await supabaseDb.createJob({
-        id: jobId,
-        video_url: data.videoUrl,
-        youtube_url: data.videoUrl,
+    // 2. Mirror to Supabase only when not running in Firebase-only mode
+    if (process.env.DB_PROVIDER !== 'firebase') {
+      try {
+        await supabaseDb.createJob({
+          id: jobId,
+          video_url: data.videoUrl,
+          youtube_url: data.videoUrl,
         num_clips: data.numClips || 3,
         status: 'queued',
         environment: workerEnv,
@@ -113,6 +114,9 @@ export class QueueService {
       if (!firestoreCreated) {
         throw new Error(`Failed to queue job in processing engine: ${sbErr.message}`);
       }
+    }
+    } else if (!firestoreCreated) {
+      throw new Error('Failed to queue job in Firestore (DB_PROVIDER=firebase)');
     }
 
     return jobId;

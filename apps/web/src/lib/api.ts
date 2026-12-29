@@ -1,4 +1,3 @@
-import { getSupabaseBrowserClient } from "./supabase";
 import { getFirebaseAuth } from "./firebase";
 
 const LOCAL_API_URL = "http://localhost:8010";
@@ -38,38 +37,21 @@ export async function getAccessToken(): Promise<string | null> {
 
   pendingTokenPromise = (async () => {
     try {
-      // Primary: Firebase ID token (matches backend requireFirebaseAuth)
+      // Single source of truth: Firebase ID token (matches backend requireFirebaseAuth)
       const fbUser = getFirebaseAuth()?.currentUser;
-      if (fbUser) {
-        const fbToken = await fbUser.getIdToken();
-        if (fbToken) {
-          cachedAccessToken = { token: fbToken, expiresAtMs: now + 5 * 60_000 };
-          return fbToken;
-        }
-      }
-
-      // Secondary fallback: Supabase session token
-      const supabase = getSupabaseBrowserClient();
-      if (!supabase) return null;
-
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) {
+      if (!fbUser) {
         cachedAccessToken = null;
         return null;
       }
 
-      const expiresAtMs = session.expires_at ? session.expires_at * 1000 : now + 3600_000;
-      if (expiresAtMs - now < 60_000) {
-        const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
-        if (!refreshError && refreshed.session?.access_token) {
-          const refExpires = refreshed.session.expires_at ? refreshed.session.expires_at * 1000 : now + 3600_000;
-          cachedAccessToken = { token: refreshed.session.access_token, expiresAtMs: refExpires };
-          return refreshed.session.access_token;
-        }
+      const fbToken = await fbUser.getIdToken();
+      if (!fbToken) {
+        cachedAccessToken = null;
+        return null;
       }
 
-      cachedAccessToken = { token: session.access_token, expiresAtMs };
-      return session.access_token;
+      cachedAccessToken = { token: fbToken, expiresAtMs: now + 5 * 60_000 };
+      return fbToken;
     } catch (err) {
       console.warn('[api]: Failed to get session token:', err);
       return null;
