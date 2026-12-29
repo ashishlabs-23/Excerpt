@@ -512,7 +512,7 @@ async function bootstrap() {
   // 3. Start listening — workers only spawn AFTER Express is confirmed ready.
   //    This ensures clean startup logs and avoids race conditions with Supabase/B2 init.
   server.listen(Number(PORT), '0.0.0.0', () => {
-    console.log(`[Server]: Excerpt API is running on 0.0.0.0:${PORT}`);
+    console.log(`[Server]: Excerpt API is running on 0.0.0.0:${PORT} (DB_PROVIDER=${process.env.DB_PROVIDER || 'dual (firebase+supabase)'})`);
 
     // Register graceful shutdown handler (propagates SIGTERM to all children)
     setupGracefulShutdown();

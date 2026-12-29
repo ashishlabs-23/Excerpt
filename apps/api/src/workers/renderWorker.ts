@@ -429,7 +429,9 @@ export async function processRenderJob(renderJob: any) {
       }
 
       // Opt-in free Pexels vertical stock B-roll (dormant unless enableStockBRoll === true && PEXELS_API_KEY is set)
-      if (payload.enableStockBRoll === true && process.env.PEXELS_API_KEY && renderedClips.length === 0) {
+      if (payload.enableStockBRoll === true && !process.env.PEXELS_API_KEY) {
+        console.warn('[RenderWorker]: enableStockBRoll requested but PEXELS_API_KEY is unset; skipping stock B-roll.');
+      } else if (payload.enableStockBRoll === true && process.env.PEXELS_API_KEY && renderedClips.length === 0) {
         try {
           const brollQuery = String(payload.stockBRollQuery || hookText || payload.title || '').trim();
           const brollOutPath = path.join(path.dirname(outputPath), `stock-broll-${clipId}.mp4`);
