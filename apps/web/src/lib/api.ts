@@ -1,4 +1,5 @@
 import { getSupabaseBrowserClient } from "./supabase";
+import { getFirebaseAuth } from "./firebase";
 
 const LOCAL_API_URL = "http://localhost:8010";
 
@@ -37,6 +38,17 @@ export async function getAccessToken(): Promise<string | null> {
 
   pendingTokenPromise = (async () => {
     try {
+      // Primary: Firebase ID token (matches backend requireFirebaseAuth)
+      const fbUser = getFirebaseAuth()?.currentUser;
+      if (fbUser) {
+        const fbToken = await fbUser.getIdToken();
+        if (fbToken) {
+          cachedAccessToken = { token: fbToken, expiresAtMs: now + 5 * 60_000 };
+          return fbToken;
+        }
+      }
+
+      // Secondary fallback: Supabase session token
       const supabase = getSupabaseBrowserClient();
       if (!supabase) return null;
 
