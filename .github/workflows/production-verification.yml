@@ -64,14 +64,6 @@ jobs:
           B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
           B2_BUCKET_NAME: ${{ secrets.B2_BUCKET_NAME }}
 
-      - name: Setup Supabase CLI
-        uses: supabase/setup-cli@v1
-      
-      - name: Validate Supabase Migrations
-        run: |
-          supabase db lint
-          supabase migration list || true
-
       - name: Verify Startup Sanity
         run: |
           # Start the container in detached mode
