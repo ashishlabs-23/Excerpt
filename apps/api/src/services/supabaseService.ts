@@ -607,6 +607,7 @@ export class DatabaseService {
   }
 
   private async getNextQueuedJobLegacy(workerEnv: string) {
+    if (process.env.DB_PROVIDER === 'firebase') return null;
     let { data: candidates, error: selectError } = await this.db
       .from('jobs')
       .select('*')
@@ -808,6 +809,7 @@ export class DatabaseService {
   }
 
   async reclaimOrphanedRenderJobs(staleThresholdMs = 10 * 60000): Promise<string[]> {
+    if (process.env.DB_PROVIDER === 'firebase') return [];
     const staleTimestamp = new Date(Date.now() - staleThresholdMs).toISOString();
     
     const { data, error } = await this.db
