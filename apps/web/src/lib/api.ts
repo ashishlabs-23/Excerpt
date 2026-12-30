@@ -38,7 +38,16 @@ export async function getAccessToken(): Promise<string | null> {
   pendingTokenPromise = (async () => {
     try {
       // Single source of truth: Firebase ID token (matches backend requireFirebaseAuth)
-      const fbUser = getFirebaseAuth()?.currentUser;
+      const fbAuth = getFirebaseAuth();
+      if (!fbAuth) {
+        cachedAccessToken = null;
+        return null;
+      }
+      // Wait for IndexedDB session restoration so early mounts don't spuriously throw AuthRequiredError
+      if (typeof fbAuth.authStateReady === "function") {
+        await fbAuth.authStateReady();
+      }
+      const fbUser = fbAuth.currentUser;
       if (!fbUser) {
         cachedAccessToken = null;
         return null;
