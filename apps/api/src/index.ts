@@ -392,18 +392,22 @@ async function bootstrap() {
     const workers = workerRegistry.map(w => ({ running: w.running, stopped: w.stopped }));
     const workersHealthy = workers.length > 0 && workers.every(w => w.running);
 
-    // Real database connectivity probe
-    let databaseStatus: 'connected' | 'local_fallback' | 'degraded' = 'degraded';
+    // Real database connectivity probe (short-circuited when Firebase primary / Supabase disabled or circuit open)
+    let databaseStatus: 'connected' | 'firebase' | 'local_fallback' | 'degraded' = 'degraded';
     try {
-      const { DatabaseService } = require('./services/supabaseService');
-      const db = new DatabaseService();
-      const supaUrl = process.env.SUPABASE_URL;
-      const supaKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
-      if (supaUrl && supaKey) {
-        const { error } = await db.getSupabase().from('jobs').select('id', { count: 'exact', head: true }).limit(1);
-        databaseStatus = error ? 'local_fallback' : 'connected';
+      const { DatabaseService, isSupabaseDisabled, isSupabaseCircuitOpen } = require('./services/supabaseService');
+      if (isSupabaseDisabled() || isSupabaseCircuitOpen()) {
+        databaseStatus = 'firebase';
       } else {
-        databaseStatus = 'local_fallback';
+        const db = new DatabaseService();
+        const supaUrl = process.env.SUPABASE_URL;
+        const supaKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
+        if (supaUrl && supaKey) {
+          const { error } = await db.getSupabase().from('jobs').select('id', { count: 'exact', head: true }).limit(1);
+          databaseStatus = error ? 'local_fallback' : 'connected';
+        } else {
+          databaseStatus = 'local_fallback';
+        }
       }
     } catch {
       databaseStatus = 'local_fallback';

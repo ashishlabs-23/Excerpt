@@ -7,43 +7,91 @@ import crypto from 'crypto';
 
 
 /**
+ * Lightweight 60s Circuit Breaker & Disabled Guard for Supabase.
+ * Prevents stalled/quota-restricted Supabase calls from hanging API routes.
+ */
+const SUPABASE_CIRCUIT_COOLDOWN_MS = 60_000;
+let supabaseCircuitOpenUntil = 0;
+
+export function isSupabaseDisabled(): boolean {
+  return process.env.DB_PROVIDER === 'firebase' || !process.env.SUPABASE_URL;
+}
+
+export function isSupabaseCircuitOpen(): boolean {
+  return Date.now() < supabaseCircuitOpenUntil;
+}
+
+export function tripSupabaseCircuit(reason?: string): void {
+  const wasOpen = isSupabaseCircuitOpen();
+  supabaseCircuitOpenUntil = Date.now() + SUPABASE_CIRCUIT_COOLDOWN_MS;
+  if (!wasOpen) {
+    console.warn(`[Supabase Circuit]: Opened for 60s (${reason || 'request failure'}) — fast-failing to Firebase/local fallback.`);
+  }
+}
+
+export function resetSupabaseCircuit(): void {
+  supabaseCircuitOpenUntil = 0;
+}
+
+/**
  * Lazy Supabase client — initializes on first use, 
  * so dotenv has time to load the environment variables.
  */
 let _supabase: SupabaseClient | null = null;
+let _lastSupabaseUrl: string | null = null;
+let _lastSupabaseKey: string | null = null;
 
 function getSupabase(): SupabaseClient {
-  if (!_supabase) {
-    const url = process.env.SUPABASE_URL || '';
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '';
-    if (!url || !key) {
+  const rawUrl = process.env.SUPABASE_URL || '';
+  const rawKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '';
+  const disabled = isSupabaseDisabled();
+  const effectiveUrl = rawUrl || (disabled ? 'http://127.0.0.1:54321' : '');
+  const effectiveKey = rawKey || (disabled ? 'disabled-key' : '');
+
+  if (!_supabase || _lastSupabaseUrl !== effectiveUrl || _lastSupabaseKey !== effectiveKey) {
+    if (!disabled && (!rawUrl || !rawKey)) {
       console.error('[Supabase]: Missing SUPABASE_URL or a Supabase API key');
-    } else if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    } else if (!disabled && !process.env.SUPABASE_SERVICE_ROLE_KEY) {
       console.warn('[Supabase]: Using SUPABASE_ANON_KEY on the server. Purge and admin writes may be limited by RLS.');
     }
-    
-    // Resilient Fetch with Retry Logic for Docker DNS constraints (EAI_AGAIN) and HTTP 5xx timeouts
-    const isDev = process.env.NODE_ENV !== 'production' || process.env.DISABLE_OWNERSHIP_CHECKS === 'true';
-    const isFirebasePrimary = process.env.DB_PROVIDER === 'firebase';
+
+    // Resilient Fetch with 2500ms interactive timeout, 120s storage timeout, and 60s circuit breaker
     const resilientFetch = async (input: any, init?: any): Promise<Response> => {
+      if (isSupabaseDisabled() || isSupabaseCircuitOpen()) {
+        throw new Error('SUPABASE_SKIPPED_FAST_FAIL');
+      }
+
+      const urlStr = typeof input === 'string'
+        ? input
+        : (input instanceof URL ? input.toString() : (input?.url || ''));
+      const isStorage = urlStr.includes('/storage/v1/');
+      const isDev = process.env.NODE_ENV !== 'production' || process.env.DISABLE_OWNERSHIP_CHECKS === 'true';
+      const maxRetries = isStorage ? (isDev ? 1 : 5) : 1;
+      const timeoutMs = isStorage ? 120000 : 2500;
+
       let attempt = 0;
-      const maxRetries = (isDev || isFirebasePrimary) ? 1 : 5;
       while (attempt < maxRetries) {
         const controller = new AbortController();
-        const isStorage = typeof input === 'string' && input.includes('/storage/v1/');
-        const timeoutMs = isFirebasePrimary ? 1500 : (isDev ? 2000 : (isStorage ? 120000 : 30000));
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+        if (typeof timeoutId.unref === 'function') timeoutId.unref();
         try {
           const res = await fetch(input, { ...init, signal: controller.signal });
           clearTimeout(timeoutId);
-          if (res.status >= 500 && res.status <= 599) {
+          if (!isStorage && (res.status === 402 || res.status === 403 || (res.status >= 500 && res.status <= 599))) {
+            tripSupabaseCircuit(`HTTP ${res.status}`);
+            throw new Error(`HTTP status ${res.status}`);
+          }
+          if (isStorage && res.status >= 500 && res.status <= 599) {
             throw new Error(`HTTP status ${res.status}`);
           }
           return res;
         } catch (e: any) {
           clearTimeout(timeoutId);
+          if (!isStorage && e?.message !== 'SUPABASE_SKIPPED_FAST_FAIL') {
+            tripSupabaseCircuit(e?.name === 'AbortError' ? `Timeout (${timeoutMs}ms)` : (e?.message || 'Network error'));
+          }
           attempt++;
-          if (isDev || isFirebasePrimary || attempt === maxRetries) throw e;
+          if (!isStorage || isDev || attempt >= maxRetries) throw e;
           const backoffMs = Math.min(1000 * Math.pow(2, attempt - 1), 10000);
           console.warn(`[Supabase Fetch]: Transient error (${e.message || 'Timeout'}). Retrying in ${backoffMs}ms... (Attempt ${attempt}/${maxRetries})`);
           await new Promise(r => setTimeout(r, backoffMs));
@@ -52,11 +100,13 @@ function getSupabase(): SupabaseClient {
       throw new Error('Supabase resilient fetch failed');
     };
 
-    _supabase = createClient(url, key, {
+    _supabase = createClient(effectiveUrl, effectiveKey, {
       global: {
         fetch: resilientFetch
       }
     });
+    _lastSupabaseUrl = effectiveUrl;
+    _lastSupabaseKey = effectiveKey;
   }
   return _supabase;
 }
@@ -80,7 +130,7 @@ export class DatabaseService {
   }
 
   async createJob(jobData: any) {
-    if (process.env.DB_PROVIDER === 'firebase') {
+    if (isSupabaseDisabled() || isSupabaseCircuitOpen()) {
       const id = jobData.id || crypto.randomUUID();
       const now = new Date().toISOString();
       const record = { ...jobData, id, created_at: jobData.created_at || now, updated_at: now };
@@ -100,8 +150,8 @@ export class DatabaseService {
   }
 
   async updateJob(jobId: string, updates: any) {
-    if (updates.status) {
-      await this.logJobEvent(jobId, `STATUS_${updates.status.toUpperCase()}`, updates).catch(() => {});
+    if (updates.status && !isSupabaseDisabled() && !isSupabaseCircuitOpen()) {
+      this.logJobEvent(jobId, `STATUS_${updates.status.toUpperCase()}`, updates).catch(() => {});
     }
 
     // 1. Mirror to local queue
@@ -112,15 +162,20 @@ export class DatabaseService {
       firebaseDb.writeQueue(queue);
     } catch {}
 
-    // 2. Try Supabase
-    try {
-      const { data, error } = await this.db
-        .from('jobs')
-        .update({ ...updates, updated_at: new Date().toISOString() })
-        .eq('id', jobId);
+    // 2. Sync updates to Firebase (in-memory + active_queue + Firestore)
+    await firebaseDb.updateJob(jobId, updates).catch(() => {});
 
-      if (!error) return data;
-    } catch (err: any) {}
+    // 3. Try Supabase
+    if (!isSupabaseDisabled() && !isSupabaseCircuitOpen()) {
+      try {
+        const { data, error } = await this.db
+          .from('jobs')
+          .update({ ...updates, updated_at: new Date().toISOString() })
+          .eq('id', jobId);
+
+        if (!error) return data;
+      } catch (err: any) {}
+    }
 
     return updates;
   }
@@ -559,45 +614,97 @@ export class DatabaseService {
     return null;
   }
 
+  private async getFirebaseStats(userId: string) {
+    const isDevBypass = process.env.DISABLE_OWNERSHIP_CHECKS === 'true';
+    const [jobs, allClips] = await Promise.all([
+      isDevBypass ? firebaseDb.listAllJobs(500) : firebaseDb.listJobsForUser(userId, 500),
+      firebaseDb.listAllClipRecords(500),
+    ]);
+
+    const jobList = Array.isArray(jobs) ? jobs : [];
+    const clipList = Array.isArray(allClips) ? allClips : [];
+
+    const completedJobs = jobList.filter((j: any) => j?.status === 'completed').length;
+    const failedJobs = jobList.filter((j: any) => j?.status === 'failed' || j?.status === 'dead_letter').length;
+    const resolvedJobs = completedJobs + failedJobs;
+    const successRate = resolvedJobs > 0
+      ? Math.round((completedJobs / resolvedJobs) * 100)
+      : 0;
+
+    let totalClips = 0;
+    if (isDevBypass) {
+      totalClips = clipList.length;
+    } else {
+      const jobIds = new Set(jobList.map((j: any) => j?.id).filter(Boolean));
+      totalClips = clipList.filter((c: any) => {
+        const clipJobId = c?.job_id || c?.jobId;
+        const clipUserId = c?.user_id || c?.userId;
+        return (clipJobId && jobIds.has(clipJobId)) || (clipUserId && clipUserId === userId);
+      }).length;
+    }
+
+    return {
+      totalJobs: jobList.length,
+      totalClips,
+      successRate,
+    };
+  }
+
   async getStats(userId: string) {
+    if (isSupabaseDisabled() || isSupabaseCircuitOpen()) {
+      return this.getFirebaseStats(userId);
+    }
+
     const isDevBypass = process.env.DISABLE_OWNERSHIP_CHECKS === 'true';
     const envFilter = { environment: (process.env.WORKER_ENV || (process.env.NODE_ENV === 'production' ? 'production' : 'development')) };
     const userFilter = isDevBypass ? envFilter : { user_id: userId, ...envFilter };
 
-    const [
-      { count: jobsCount },
-      { data: userJobs },
-      { count: completedJobs },
-      { count: failedJobs }
-    ] = await Promise.all([
-      this.db.from('jobs').select('*', { count: 'exact', head: true }).match(userFilter),
-      this.db.from('jobs').select('id').match(userFilter).limit(1000),
-      this.db.from('jobs').select('*', { count: 'exact', head: true }).eq('status', 'completed').match(userFilter),
-      this.db.from('jobs').select('*', { count: 'exact', head: true }).in('status', ['failed', 'dead_letter']).match(userFilter)
-    ]);
+    try {
+      const [
+        { count: jobsCount, error: jobsCountErr },
+        { data: userJobs, error: userJobsErr },
+        { count: completedJobs, error: completedErr },
+        { count: failedJobs, error: failedErr }
+      ] = await Promise.all([
+        this.db.from('jobs').select('*', { count: 'exact', head: true }).match(userFilter),
+        this.db.from('jobs').select('id').match(userFilter).limit(1000),
+        this.db.from('jobs').select('*', { count: 'exact', head: true }).eq('status', 'completed').match(userFilter),
+        this.db.from('jobs').select('*', { count: 'exact', head: true }).in('status', ['failed', 'dead_letter']).match(userFilter)
+      ]);
 
-    const jobIds = userJobs?.map((j: any) => j.id) || [];
-    
-    let clipsCount = 0;
-    if (isDevBypass) {
-      const { count } = await this.db.from('clips').select('*', { count: 'exact', head: true }).match(envFilter);
-      clipsCount = count || 0;
-    } else if (jobIds.length > 0) {
-      // Chunking if needed, but for now just use 'in'
-      const { count } = await this.db.from('clips').select('*', { count: 'exact', head: true }).match(envFilter).in('job_id', jobIds.slice(0, 500));
-      clipsCount = count || 0;
+      if (jobsCountErr) throw jobsCountErr;
+      if (userJobsErr) throw userJobsErr;
+      if (completedErr) throw completedErr;
+      if (failedErr) throw failedErr;
+
+      const jobIds = userJobs?.map((j: any) => j.id) || [];
+
+      let clipsCount = 0;
+      if (isDevBypass) {
+        const { count, error: clipsErr } = await this.db.from('clips').select('*', { count: 'exact', head: true }).match(envFilter);
+        if (clipsErr) throw clipsErr;
+        clipsCount = count || 0;
+      } else if (jobIds.length > 0) {
+        // Chunking if needed, but for now just use 'in'
+        const { count, error: clipsErr } = await this.db.from('clips').select('*', { count: 'exact', head: true }).match(envFilter).in('job_id', jobIds.slice(0, 500));
+        if (clipsErr) throw clipsErr;
+        clipsCount = count || 0;
+      }
+
+      const resolvedJobs = (completedJobs || 0) + (failedJobs || 0);
+      const successRate = resolvedJobs > 0
+        ? Math.round(((completedJobs || 0) / resolvedJobs) * 100)
+        : 0;
+
+      return {
+        totalJobs: jobsCount || 0,
+        totalClips: clipsCount,
+        successRate,
+      };
+    } catch (err: any) {
+      console.warn('[SupabaseService]: getStats failed, falling back to Firebase:', err?.message || err);
+      return this.getFirebaseStats(userId);
     }
-
-    const resolvedJobs = (completedJobs || 0) + (failedJobs || 0);
-    const successRate = resolvedJobs > 0
-      ? Math.round(((completedJobs || 0) / resolvedJobs) * 100)
-      : 0;
-    
-    return {
-      totalJobs: jobsCount || 0,
-      totalClips: clipsCount,
-      successRate,
-    };
   }
 
   private isMissingClaimRpcError(error: any) {
@@ -618,7 +725,7 @@ export class DatabaseService {
   }
 
   private async getNextQueuedJobLegacy(workerEnv: string) {
-    if (process.env.DB_PROVIDER === 'firebase') return null;
+    if (isSupabaseDisabled() || isSupabaseCircuitOpen()) return null;
     let { data: candidates, error: selectError } = await this.db
       .from('jobs')
       .select('*')
@@ -702,29 +809,34 @@ export class DatabaseService {
     } catch {}
 
     // 2. Try RPC
-    try {
-      const { data, error } = await this.db
-        .rpc('claim_next_job', { 
-          worker_id_text: DatabaseService.workerInstanceId,
-          worker_env_text: workerEnv
-        });
-      
-      if (!error && data && data.length > 0) {
-        const job = data[0];
-        console.log(`[Supabase]: 🔒 Secured lock on Job ${job.id} via RPC (Worker: ${DatabaseService.workerInstanceId})`);
-        return job;
-      }
-    } catch {}
+    if (!isSupabaseDisabled() && !isSupabaseCircuitOpen()) {
+      try {
+        const { data, error } = await this.db
+          .rpc('claim_next_job', { 
+            worker_id_text: DatabaseService.workerInstanceId,
+            worker_env_text: workerEnv
+          });
+        
+        if (!error && data && data.length > 0) {
+          const job = data[0];
+          console.log(`[Supabase]: 🔒 Secured lock on Job ${job.id} via RPC (Worker: ${DatabaseService.workerInstanceId})`);
+          return job;
+        }
+      } catch {}
 
-    // 3. Fallback to Legacy Queue Claiming
-    try {
-      return await this.getNextQueuedJobLegacy(workerEnv);
-    } catch {
-      return null;
+      // 3. Fallback to Legacy Queue Claiming
+      try {
+        return await this.getNextQueuedJobLegacy(workerEnv);
+      } catch {
+        return null;
+      }
     }
+
+    return null;
   }
 
   async logJobEvent(jobId: string, eventType: string, eventData: any = {}) {
+    if (isSupabaseDisabled() || isSupabaseCircuitOpen()) return;
     try {
       const { error } = await this.db
         .from('job_events')
@@ -820,7 +932,7 @@ export class DatabaseService {
   }
 
   async reclaimOrphanedRenderJobs(staleThresholdMs = 10 * 60000): Promise<string[]> {
-    if (process.env.DB_PROVIDER === 'firebase') return [];
+    if (isSupabaseDisabled() || isSupabaseCircuitOpen()) return [];
     const staleTimestamp = new Date(Date.now() - staleThresholdMs).toISOString();
     
     const { data, error } = await this.db

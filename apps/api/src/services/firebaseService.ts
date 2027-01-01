@@ -4,6 +4,22 @@ import fs from 'fs';
 
 let isInitialized = false;
 let hasRealCredentials = false;
+const FIRESTORE_TIMEOUT_MS = 2000;
+
+async function withFirestoreTimeout<T>(promise: Promise<T>, label: string, timeoutMs = FIRESTORE_TIMEOUT_MS): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Firestore ${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+        if (typeof timer.unref === 'function') timer.unref();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 export function initFirebaseAdmin(): typeof admin {
   if (isInitialized || admin.apps.length > 0) {
@@ -207,9 +223,14 @@ export class FirebaseDatabaseService {
     queue.jobs[job.id] = cleanJob;
     this.writeQueue(queue);
 
-    try {
-      await this.db.collection('jobs').doc(job.id).set(cleanJob, { merge: true });
-    } catch {}
+    if (isFirebaseConfiguredWithCredentials()) {
+      try {
+        await withFirestoreTimeout(
+          this.db.collection('jobs').doc(job.id).set(cleanJob, { merge: true }),
+          `createJob(${job.id})`
+        );
+      } catch {}
+    }
 
     return cleanJob as FirestoreJobRecord;
   }
@@ -235,9 +256,14 @@ export class FirebaseDatabaseService {
       this.inFlightClaims.delete(jobId);
     }
 
-    try {
-      await this.db.collection('jobs').doc(jobId).set(cleanUpdates, { merge: true });
-    } catch {}
+    if (isFirebaseConfiguredWithCredentials()) {
+      try {
+        await withFirestoreTimeout(
+          this.db.collection('jobs').doc(jobId).set(cleanUpdates, { merge: true }),
+          `updateJob(${jobId})`
+        );
+      } catch {}
+    }
   }
 
   releaseJobClaim(jobId: string): void {
@@ -247,8 +273,11 @@ export class FirebaseDatabaseService {
   async getJob(jobId: string): Promise<FirestoreJobRecord | null> {
     if (isFirebaseConfiguredWithCredentials()) {
       try {
-        const doc = await this.db.collection('jobs').doc(jobId).get();
-        if (doc.exists) return doc.data() as FirestoreJobRecord;
+        const doc = await withFirestoreTimeout(
+          this.db.collection('jobs').doc(jobId).get(),
+          `getJob(${jobId})`
+        );
+        if (doc.exists) return { id: doc.id, ...doc.data() } as FirestoreJobRecord;
       } catch {}
     }
 
@@ -259,37 +288,110 @@ export class FirebaseDatabaseService {
   }
 
   async listJobsForUser(userId: string, limitCount = 50): Promise<FirestoreJobRecord[]> {
+    let firestoreJobs: any[] = [];
     if (isFirebaseConfiguredWithCredentials()) {
       try {
-        const snapshot = await this.db.collection('jobs')
-          .where('userId', '==', userId)
-          .orderBy('createdAt', 'desc')
-          .limit(limitCount)
-          .get();
+        const snapshot = await withFirestoreTimeout(
+          this.db.collection('jobs')
+            .where('userId', '==', userId)
+            .orderBy('createdAt', 'desc')
+            .limit(limitCount)
+            .get(),
+          `listJobsForUser(${userId})`
+        );
 
         if (snapshot && !snapshot.empty) {
-          return snapshot.docs.map(d => d.data() as FirestoreJobRecord);
+          firestoreJobs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
         }
       } catch {}
     }
 
     const queue = this.readQueue();
-    const allJobs = { ...Object.fromEntries(this.inMemoryJobs), ...queue.jobs };
+    const mergedMap = new Map<string, any>();
+    for (const j of firestoreJobs) {
+      if (j && j.id) mergedMap.set(j.id, j);
+    }
+    for (const [id, j] of this.inMemoryJobs.entries()) {
+      if (j) {
+        const existing = mergedMap.get(id) || {};
+        mergedMap.set(id, { ...existing, ...j, id: j.id || id });
+      }
+    }
+    for (const [id, j] of Object.entries(queue.jobs || {})) {
+      if (j) {
+        const existing = mergedMap.get(id) || {};
+        mergedMap.set(id, { ...existing, ...j, id: (j as any).id || id });
+      }
+    }
 
     const isDev = process.env.NODE_ENV !== 'production' || userId === '00000000-0000-0000-0000-000000000000';
 
-    const jobs = Object.values(allJobs)
+    const jobs = Array.from(mergedMap.values())
+      .map((j: any) => ({
+        ...j,
+        userId: j.userId || j.user_id,
+        createdAt: j.createdAt || j.created_at,
+        updatedAt: j.updatedAt || j.updated_at,
+      }))
       .filter((j: any) => {
         if (!userId) return true;
+        const owner = j.userId || j.user_id;
         if (isDev) {
-          return !j.userId || !j.user_id || j.userId === userId || j.user_id === userId || j.userId === '00000000-0000-0000-0000-000000000000';
+          return !owner || owner === userId || owner === '00000000-0000-0000-0000-000000000000';
         }
-        return j.userId === userId || j.user_id === userId;
+        return owner === userId;
       })
-      .sort((a: any, b: any) => new Date(b.createdAt || b.created_at || b.updated_at || 0).getTime() - new Date(a.createdAt || a.created_at || a.updated_at || 0).getTime())
+      .sort((a: any, b: any) =>
+        new Date(b.createdAt || b.created_at || b.updatedAt || b.updated_at || 0).getTime() -
+        new Date(a.createdAt || a.created_at || a.updatedAt || a.updated_at || 0).getTime()
+      )
       .slice(0, limitCount);
 
     return jobs as FirestoreJobRecord[];
+  }
+
+  async listAllJobs(limitCount = 500): Promise<any[]> {
+    let firestoreJobs: any[] = [];
+    if (isFirebaseConfiguredWithCredentials()) {
+      try {
+        const snapshot = await withFirestoreTimeout(
+          this.db.collection('jobs')
+            .orderBy('createdAt', 'desc')
+            .limit(limitCount)
+            .get(),
+          'listAllJobs'
+        );
+
+        if (snapshot && !snapshot.empty) {
+          firestoreJobs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+        }
+      } catch {}
+    }
+
+    const queue = this.readQueue();
+    const mergedMap = new Map<string, any>();
+    for (const j of firestoreJobs) {
+      if (j && j.id) mergedMap.set(j.id, j);
+    }
+    for (const [id, j] of this.inMemoryJobs.entries()) {
+      if (j) {
+        const existing = mergedMap.get(id) || {};
+        mergedMap.set(id, { ...existing, ...j, id: j.id || id });
+      }
+    }
+    for (const [id, j] of Object.entries(queue.jobs || {})) {
+      if (j) {
+        const existing = mergedMap.get(id) || {};
+        mergedMap.set(id, { ...existing, ...j, id: (j as any).id || id });
+      }
+    }
+
+    return Array.from(mergedMap.values())
+      .sort((a: any, b: any) =>
+        new Date(b.createdAt || b.created_at || b.updatedAt || b.updated_at || 0).getTime() -
+        new Date(a.createdAt || a.created_at || a.updatedAt || a.updated_at || 0).getTime()
+      )
+      .slice(0, limitCount);
   }
 
   async saveClips(clips: FirestoreClipRecord[]): Promise<void> {
@@ -307,7 +409,7 @@ export class FirebaseDatabaseService {
           const ref = this.db.collection('clips').doc(clip.id);
           batch.set(ref, clip, { merge: true });
         }
-        await batch.commit();
+        await withFirestoreTimeout(batch.commit(), 'saveClips');
       } catch {}
     }
   }
@@ -321,6 +423,49 @@ export class FirebaseDatabaseService {
       .slice(0, limitCount) as FirestoreClipRecord[];
   }
 
+  async listAllClipRecords(limitCount = 500): Promise<any[]> {
+    let firestoreClips: any[] = [];
+    if (isFirebaseConfiguredWithCredentials()) {
+      try {
+        const snapshot = await withFirestoreTimeout(
+          this.db.collection('clips')
+            .limit(limitCount)
+            .get(),
+          'listAllClipRecords'
+        );
+
+        if (snapshot && !snapshot.empty) {
+          firestoreClips = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+        }
+      } catch {}
+    }
+
+    const queue = this.readQueue();
+    const mergedMap = new Map<string, any>();
+    for (const c of firestoreClips) {
+      if (c && c.id) mergedMap.set(c.id, c);
+    }
+    for (const [id, c] of this.inMemoryClips.entries()) {
+      if (c) {
+        const existing = mergedMap.get(id) || {};
+        mergedMap.set(id, { ...existing, ...c, id: c.id || id });
+      }
+    }
+    for (const [id, c] of Object.entries(queue.clips || {})) {
+      if (c) {
+        const existing = mergedMap.get(id) || {};
+        mergedMap.set(id, { ...existing, ...c, id: (c as any).id || id });
+      }
+    }
+
+    return Array.from(mergedMap.values())
+      .sort((a: any, b: any) =>
+        new Date(b.createdAt || b.created_at || b.updatedAt || b.updated_at || 0).getTime() -
+        new Date(a.createdAt || a.created_at || a.updatedAt || a.updated_at || 0).getTime()
+      )
+      .slice(0, limitCount);
+  }
+
   async getClipsForJob(jobId: string): Promise<FirestoreClipRecord[]> {
     const queue = this.readQueue();
     const allQueueClips = { ...Object.fromEntries(this.inMemoryClips), ...queue.clips };
@@ -328,10 +473,13 @@ export class FirebaseDatabaseService {
     let firestoreClips: FirestoreClipRecord[] = [];
     if (isFirebaseConfiguredWithCredentials()) {
       try {
-        const snapshot = await this.db.collection('clips')
-          .where('jobId', '==', jobId)
-          .orderBy('rank', 'asc')
-          .get();
+        const snapshot = await withFirestoreTimeout(
+          this.db.collection('clips')
+            .where('jobId', '==', jobId)
+            .orderBy('rank', 'asc')
+            .get(),
+          `getClipsForJob(${jobId})`
+        );
 
         if (snapshot && !snapshot.empty) {
           firestoreClips = snapshot.docs.map(d => d.data() as FirestoreClipRecord);
@@ -370,7 +518,10 @@ export class FirebaseDatabaseService {
     let firestoreClip: FirestoreClipRecord | null = null;
     if (isFirebaseConfiguredWithCredentials()) {
       try {
-        const doc = await this.db.collection('clips').doc(clipId).get();
+        const doc = await withFirestoreTimeout(
+          this.db.collection('clips').doc(clipId).get(),
+          `getClip(${clipId})`
+        );
         if (doc.exists) firestoreClip = doc.data() as FirestoreClipRecord;
       } catch {}
     }
@@ -381,11 +532,14 @@ export class FirebaseDatabaseService {
   async getNextQueuedJob(): Promise<FirestoreJobRecord | null> {
     if (isFirebaseConfiguredWithCredentials()) {
       try {
-        const snapshot = await this.db.collection('jobs')
-          .where('status', '==', 'queued')
-          .orderBy('createdAt', 'asc')
-          .limit(1)
-          .get();
+        const snapshot = await withFirestoreTimeout(
+          this.db.collection('jobs')
+            .where('status', '==', 'queued')
+            .orderBy('createdAt', 'asc')
+            .limit(1)
+            .get(),
+          'getNextQueuedJob'
+        );
 
         if (snapshot && !snapshot.empty) {
           const doc = snapshot.docs[0];
