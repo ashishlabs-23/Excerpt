@@ -313,9 +313,17 @@ async function bootstrap() {
   app.set('trust proxy', true);
   const PORT = process.env.PORT === '3000' ? 8010 : (process.env.PORT || 8010);
   const rawCorsOrigin = process.env.CORS_ORIGIN || process.env.NEXT_PUBLIC_APP_URL;
-  const corsOrigin: boolean | string | string[] = rawCorsOrigin
-    ? (rawCorsOrigin.includes(',') ? rawCorsOrigin.split(',').map((o) => o.trim()).filter(Boolean) : rawCorsOrigin)
-    : (process.env.NODE_ENV === 'production' ? false : true);
+  const envOrigins = rawCorsOrigin
+    ? rawCorsOrigin.split(',').map((o) => o.trim()).filter(Boolean)
+    : [];
+  const defaultProdOrigins = [
+    'https://excerpt-d0ab8.web.app',
+    'https://excerpt-d0ab8.firebaseapp.com',
+  ];
+  const corsOrigin: boolean | string[] =
+    process.env.NODE_ENV === 'production'
+      ? Array.from(new Set([...envOrigins, ...defaultProdOrigins]))
+      : (envOrigins.length ? envOrigins : true);
 
   // Middleware
   app.use(helmet({ crossOriginResourcePolicy: false }));
