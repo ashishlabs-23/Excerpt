@@ -414,7 +414,7 @@ export class TranscriptionService {
         outcome: code,
         httpStatus: response.status,
         providerRequestId,
-        retryable: response.status !== 400,
+        retryable: response.status !== 400 && response.status !== 401 && response.status !== 403,
         circuitBreakerState: cbStatus.state,
       };
 

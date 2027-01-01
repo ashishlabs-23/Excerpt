@@ -305,6 +305,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
   const monitor = createPipelineMonitor();
   let tempDir = '';
   let uploadedSourcePathToCleanup = '';
+  let keepUploadedSourceForRetry = false;
   let isWaitingRender = false;
   const { EnvironmentInspector } = require('../services/download/EnvironmentInspector');
   const envSnapshot = await EnvironmentInspector.getSnapshot();
@@ -2645,6 +2646,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
         }
       } else {
         // Option B: Keep job in PROCESSING during internal retries, but persist telemetry
+        keepUploadedSourceForRetry = true;
         await db.updateJob(jobId, {
           debug_data: errorDebugData,
           performance_metrics: performanceMetrics,
@@ -2672,7 +2674,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
       try { const fs = require('fs'); fs.rmSync(tempDir, { recursive: true, force: true }); } catch {}
     }
 
-    if (uploadedSourcePathToCleanup) {
+    if (uploadedSourcePathToCleanup && !keepUploadedSourceForRetry) {
       try { const fs = require('fs'); fs.rmSync(uploadedSourcePathToCleanup, { force: true }); } catch {}
     }
   }
