@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/components/AuthProvider";
+import { getFirebaseAuth, googleProvider, signInWithPopup } from "@/lib/firebase";
 import { Sparkles, Mail, Lock, ArrowRight, Loader2, CheckCircle2, ShieldCheck } from "lucide-react";
 
 export default function AuthPage() {
@@ -48,6 +49,28 @@ export default function AuthPage() {
       }
     } catch (err: any) {
       setError(err.message || "An unexpected error occurred. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    const auth = getFirebaseAuth();
+    if (!auth) {
+      setError("Firebase Auth is not initialized.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+      setSuccess("Signed in with Google! Redirecting to Dashboard...");
+      setTimeout(() => router.push("/dashboard"), 600);
+    } catch (err: any) {
+      if (err?.code !== "auth/popup-closed-by-user") {
+        setError(err?.message || "Google sign-in failed.");
+      }
     } finally {
       setLoading(false);
     }
@@ -200,6 +223,21 @@ export default function AuthPage() {
               )}
             </button>
           </form>
+
+          <div className="my-5 flex items-center gap-3 text-[10px] font-bold uppercase tracking-widest text-white/30">
+            <span className="h-px flex-1 bg-white/10" />
+            <span>or</span>
+            <span className="h-px flex-1 bg-white/10" />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={loading}
+            className="w-full h-11 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-white font-semibold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+          >
+            <span>Continue with Google</span>
+          </button>
 
           {/* Guaranteed Access Note */}
           <div className="mt-6 pt-6 border-t border-white/5 flex items-center justify-center gap-2 text-[10px] text-white/40 font-medium">
