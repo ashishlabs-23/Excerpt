@@ -6,10 +6,14 @@ import { withYtDlpCookies } from '../../lib/cookieHelper';
 import { getBinaryPath } from '../videoProcessor'; 
 import { StrategyManager } from './StrategyManager';
 import { TelemetryCollector } from './TelemetryCollector';
-import { DownloadStrategy, DownloadAttempt } from './types';
+import { EnvironmentInspector } from './EnvironmentInspector';
+import { FailureClassifier } from './FailureClassifier';
+import { DownloadStrategy, DownloadAttempt, FailureCategory } from './types';
 import { EnvProxyProvider } from './ProxyProvider';
 import { FormatResolver } from './FormatResolver';
 import { parseYtDlpHeatmap, HeatmapSegment } from './heatmapParser';
+
+const PRE_STREAM_DEADLINE_MS = 11500;
 
 export function readHeatmapFromInfoJson(videoPath: string): HeatmapSegment[] | undefined {
   const candidates = [
@@ -48,21 +52,45 @@ export class DownloadIntelligenceEngine {
     return args;
   }
 
-  public async probeDuration(url: string): Promise<number | null> {
+  public async probeDuration(url: string, cookiePath?: string | null): Promise<number | null> {
     try {
       const bin = getBinaryPath('yt-dlp');
-      return await new Promise((resolve) => {
-        execFile(bin, ['--print', 'duration', '--no-playlist', url], { timeout: 10000 }, (err, stdout) => {
-          if (err) return resolve(null);
+      const args = ['--print', 'duration', '--no-playlist', '--socket-timeout', '3'];
+      if (cookiePath) {
+        args.push('--cookies', cookiePath);
+      }
+      args.push(url);
+
+      return await new Promise((resolve, reject) => {
+        execFile(bin, args, { timeout: 3500 }, (err, stdout, stderr) => {
+          if (err) {
+            const stderrStr = (stderr || '').toString().trim();
+            const combined = stderrStr || err.message || '';
+            const httpStatus = FailureClassifier.extractHttpStatus(combined);
+            const category = FailureClassifier.classify(combined, httpStatus);
+            if (FailureClassifier.isFastFailCategory(category, Boolean(cookiePath))) {
+              const fastFailErr = new Error(FailureClassifier.extractConciseError(combined) || combined);
+              (fastFailErr as any).isFastFailProbe = true;
+              (fastFailErr as any).stderr = stderrStr || err.message;
+              (fastFailErr as any).exitCode = typeof (err as any).code === 'number' ? (err as any).code : 1;
+              (fastFailErr as any).failureCategory = category;
+              (fastFailErr as any).command = [bin, ...args];
+              return reject(fastFailErr);
+            }
+            return resolve(null);
+          }
           try {
-            const duration = parseFloat(stdout.trim());
+            const duration = parseFloat((stdout || '').trim());
             resolve(isNaN(duration) ? null : duration);
           } catch {
             resolve(null);
           }
         });
       });
-    } catch {
+    } catch (err: any) {
+      if (err?.isFastFailProbe) {
+        throw err;
+      }
       return null;
     }
   }
@@ -146,26 +174,78 @@ export class DownloadIntelligenceEngine {
 
     const bin = getBinaryPath('yt-dlp');
     const ffmpegBin = getBinaryPath('ffmpeg');
-    
-    console.log(`[DownloadEngine]: Probing duration for smart resolution capping...`);
-    const duration = await this.probeDuration(safeUrl);
-
-    const activeStrategies = this.strategyManager.getStrategiesForVideo(duration);
-    const attempts: DownloadAttempt[] = [];
 
     return withYtDlpCookies(async (cookiePath) => {
-      for (const [index, strategy] of activeStrategies.entries()) {
+      const envSnapshot = await EnvironmentInspector.getSnapshot();
+      const downloadStartMs = Date.now();
+      const preStreamDeadlineAt = downloadStartMs + PRE_STREAM_DEADLINE_MS;
+      let hasStreamedBytes = false;
+      const attempts: DownloadAttempt[] = [];
+      let lastErrorMsg = '';
+      let lastStderr = '';
+      let lastExitCode = 1;
+      let lastCategory: FailureCategory = 'UNKNOWN';
+
+      console.log(`[DownloadEngine]: Probing duration for smart resolution capping...`);
+      let duration: number | null = null;
+      try {
+        duration = await this.probeDuration(safeUrl, cookiePath);
+      } catch (probeErr: any) {
+        const telemetry = new TelemetryCollector('probe-duration');
+        await telemetry.populateEnvironment(envSnapshot);
+        const probeMsg = probeErr?.stderr || probeErr?.message || String(probeErr);
+        telemetry.setCommand(this.redactSecrets(probeErr?.command || []));
+        telemetry.recordFailure(Date.now() - downloadStartMs, probeMsg, undefined, probeErr?.exitCode ?? 1);
+        attempts.push(telemetry.build());
+
+        const conciseReason = FailureClassifier.extractConciseError(probeMsg) || 'Video probe failed';
+        const e = new Error(`All download strategies failed: ${conciseReason}`);
+        (e as any).attempts = attempts;
+        (e as any).exitCode = probeErr?.exitCode ?? 1;
+        (e as any).stderr = probeMsg;
+        (e as any).failureCategory = probeErr?.failureCategory || attempts[0]?.failureCategory || 'UNKNOWN';
+        throw e;
+      }
+
+      const rawStrategies = this.strategyManager.getStrategiesForVideo(duration);
+      const hasCookies = Boolean(cookiePath);
+      const orderedStrategies = hasCookies
+        ? [
+            ...rawStrategies.filter(s => s.useCookies),
+            ...rawStrategies.filter(s => !s.useCookies),
+          ]
+        : rawStrategies.filter(s => !s.useCookies);
+
+      let abortAllStrategies = false;
+      let jumpToCookiesOnly = false;
+      let cookieStrategyAttempted = false;
+
+      for (let index = 0; index < orderedStrategies.length; index++) {
+        const strategy = orderedStrategies[index];
+        if (abortAllStrategies) break;
+        if (jumpToCookiesOnly && !strategy.useCookies) continue;
+
         let currentRetries = 0;
         let success = false;
+        let effectiveMaxRetries = strategy.maxRetries;
 
-        while (currentRetries <= strategy.maxRetries && !success) {
+        while (currentRetries <= effectiveMaxRetries && !success && !abortAllStrategies) {
+          if (!hasStreamedBytes && Date.now() >= preStreamDeadlineAt) {
+            console.warn(`[DownloadEngine]: Pre-stream fast-fail deadline (${PRE_STREAM_DEADLINE_MS}ms) reached before starting ${strategy.id}. Aborting remaining strategies.`);
+            abortAllStrategies = true;
+            break;
+          }
+
           const telemetry = new TelemetryCollector(strategy.id, strategy.extractorArgs);
-          await telemetry.populateEnvironment();
-          
+          await telemetry.populateEnvironment(envSnapshot);
+          if (strategy.useCookies) {
+            cookieStrategyAttempted = true;
+          }
+
           const startTime = Date.now();
           try {
-            console.log(`[DownloadEngine]: Attempting Strategy ${index + 1}/${activeStrategies.length} (${strategy.id}) - Retry ${currentRetries}/${strategy.maxRetries}`);
-            
+            console.log(`[DownloadEngine]: Attempting Strategy ${index + 1}/${orderedStrategies.length} (${strategy.id}) - Retry ${currentRetries}/${effectiveMaxRetries}`);
+
             const { outputPath: finalOutputPath, command, finalSpeedBps, heatmap: strategyHeatmap } = await this.runStrategy(
               strategy,
               bin,
@@ -173,7 +253,11 @@ export class DownloadIntelligenceEngine {
               safeUrl,
               outputPath,
               cookiePath,
-              (percent, speed, eta) => onProgress(percent, speed, eta, strategy.id)
+              (percent, speed, eta) => {
+                if (percent > 0) hasStreamedBytes = true;
+                onProgress(percent, speed, eta, strategy.id);
+              },
+              preStreamDeadlineAt
             );
 
             // Post-download quality floor validation & media telemetry
@@ -194,30 +278,78 @@ export class DownloadIntelligenceEngine {
             });
             telemetry.recordSuccess(Date.now() - startTime, finalSpeedBps ? finalSpeedBps / (1024 * 1024) : undefined);
             attempts.push(telemetry.build());
-            
+
             this.strategyManager.recordResult(strategy.id, true);
             const heatmap = strategyHeatmap ?? readHeatmapFromInfoJson(finalOutputPath);
             console.log(`[DownloadEngine]: Success with ${strategy.id} (${media.width}x${media.height})`);
             return { outputPath: finalOutputPath, attempts, heatmap };
-            
+
           } catch (error: any) {
             const errMsg = error.message || String(error);
+            const rawStderr = error.stderr || errMsg;
+            const exitCode = typeof error.exitCode === 'number' ? error.exitCode : 1;
+
             telemetry.setCommand(this.redactSecrets(error.command || []));
-            telemetry.recordFailure(Date.now() - startTime, errMsg);
-            attempts.push(telemetry.build());
-            
-            console.error(`[DownloadEngine]: Strategy ${strategy.id} failed: ${errMsg.substring(0, 100)}...`);
+            telemetry.recordFailure(Date.now() - startTime, rawStderr, undefined, exitCode);
+            const attemptRecord = telemetry.build();
+            attempts.push(attemptRecord);
+
+            const category: FailureCategory = attemptRecord.failureCategory || 'UNKNOWN';
+            lastErrorMsg = errMsg;
+            lastStderr = rawStderr;
+            lastExitCode = exitCode;
+            lastCategory = category;
+
+            const conciseLog = FailureClassifier.extractConciseError(rawStderr) || errMsg.substring(0, 120);
+            console.error(`[DownloadEngine]: Strategy ${strategy.id} failed (${category}, exit=${exitCode}): ${conciseLog}`);
             this.cleanupPartialFiles(outputPath);
-            
+
+            if (FailureClassifier.isFastFailCategory(category, hasCookies)) {
+              console.warn(`[DownloadEngine]: Fast-failing immediately on ${category} (hasCookies=${hasCookies}).`);
+              abortAllStrategies = true;
+              break;
+            }
+
+            if (category === 'BOT_DETECTION' || category === 'LOGIN_REQUIRED') {
+              effectiveMaxRetries = 0;
+              if (strategy.useCookies || cookieStrategyAttempted) {
+                console.warn(`[DownloadEngine]: Authenticated strategy hit ${category}. Fast-failing immediately.`);
+                abortAllStrategies = true;
+                break;
+              }
+              const hasRemainingCookieStrategy = orderedStrategies
+                .slice(index + 1)
+                .some(s => s.useCookies);
+              if (hasRemainingCookieStrategy) {
+                console.warn(`[DownloadEngine]: Unauthenticated strategy hit ${category}. Jumping directly to cookie strategies.`);
+                jumpToCookiesOnly = true;
+                break;
+              } else {
+                abortAllStrategies = true;
+                break;
+              }
+            }
+
+            if (!hasStreamedBytes && Date.now() >= preStreamDeadlineAt) {
+              console.warn(`[DownloadEngine]: Pre-stream fast-fail deadline (${PRE_STREAM_DEADLINE_MS}ms) reached. Aborting remaining strategies.`);
+              abortAllStrategies = true;
+              break;
+            }
+
             currentRetries++;
           }
         }
-        
+
         this.strategyManager.recordResult(strategy.id, false);
+        if (abortAllStrategies) break;
       }
 
-      const e = new Error(`All download strategies failed.`);
+      const conciseReason = FailureClassifier.extractConciseError(lastStderr || lastErrorMsg) || 'Unknown error';
+      const e = new Error(`All download strategies failed: ${conciseReason}`);
       (e as any).attempts = attempts;
+      (e as any).exitCode = lastExitCode;
+      (e as any).stderr = lastStderr || lastErrorMsg;
+      (e as any).failureCategory = lastCategory;
       throw e;
     });
   }
@@ -255,7 +387,8 @@ export class DownloadIntelligenceEngine {
     url: string,
     outputPath: string,
     cookiePath: string | null,
-    onProgress: (percent: number, speed: string, eta: string) => void
+    onProgress: (percent: number, speed: string, eta: string) => void,
+    preStreamDeadlineAt?: number
   ): Promise<{ outputPath: string; command: string[], finalSpeedBps?: number; heatmap?: HeatmapSegment[] }> {
     return new Promise((resolve, reject) => {
       const cap = Number(strategy.resolutionCap) || 1080;
@@ -287,6 +420,8 @@ export class DownloadIntelligenceEngine {
         '--no-embed-subs',
         '--no-write-auto-subs',
         '--retries', '1', // Handled by our StrategyManager now
+        '--extractor-retries', '0',
+        '--socket-timeout', '8',
         '--fragment-retries', '3',
         '--sleep-interval', '1',
         '--limit-rate', strategy.rateLimit || '10M',
@@ -300,11 +435,28 @@ export class DownloadIntelligenceEngine {
 
       const command = [bin, ...args];
       let slowTimer: NodeJS.Timeout | null = null;
+      let preStreamTimer: NodeJS.Timeout | null = null;
       let childProcess: ChildProcess | null = null;
       let isThrottled = false;
+      let preStreamTimedOut = false;
+      let hasReceivedProgressBytes = false;
       let lastSpeedBps = -1;
+      let settled = false;
       
       childProcess = spawn(bin, args);
+
+      if (preStreamDeadlineAt !== undefined) {
+        const remainingPreStreamMs = Math.max(1000, preStreamDeadlineAt - Date.now());
+        preStreamTimer = setTimeout(() => {
+          if (!hasReceivedProgressBytes && !settled) {
+            preStreamTimedOut = true;
+            console.warn(`[DownloadEngine]: Pre-stream deadline (${PRE_STREAM_DEADLINE_MS}ms) expired before download progress arrived. Aborting strategy ${strategy.id}...`);
+            if (childProcess && !childProcess.killed) {
+              childProcess.kill('SIGTERM');
+            }
+          }
+        }, remainingPreStreamMs);
+      }
 
       let stdoutStr = '';
       let stderrStr = '';
@@ -373,6 +525,13 @@ export class DownloadIntelligenceEngine {
 
           if (percentMatch && percentMatch[1]) {
             const percent = parseFloat(percentMatch[1]);
+            if ((percent > 0 || speedBps > 0) && !hasReceivedProgressBytes) {
+              hasReceivedProgressBytes = true;
+              if (preStreamTimer) {
+                clearTimeout(preStreamTimer);
+                preStreamTimer = null;
+              }
+            }
             const speedStr = speedMatch ? `${speedMatch[1]}${speedMatch[2]}/s` : 'unknown';
             const etaStr = etaMatch ? etaMatch[1] : 'unknown';
             onProgress(percent, speedStr, etaStr);
@@ -406,27 +565,73 @@ export class DownloadIntelligenceEngine {
       const killTimeout = setTimeout(() => {
         if (childProcess && !childProcess.killed) {
           childProcess.kill('SIGKILL');
-          reject(new Error('Process timed out after 90 seconds'));
+          if (!settled) {
+            settled = true;
+            if (preStreamTimer) clearTimeout(preStreamTimer);
+            const err = new Error('Process timed out after 90 seconds');
+            (err as any).command = command;
+            (err as any).exitCode = 1;
+            (err as any).stderr = stderrStr;
+            reject(err);
+          }
         }
       }, 1000 * 90);
+
+      childProcess.on('error', (spawnErr: Error) => {
+        clearTimeout(killTimeout);
+        if (slowTimer) clearTimeout(slowTimer);
+        if (inactivityTimer) clearTimeout(inactivityTimer);
+        if (preStreamTimer) clearTimeout(preStreamTimer);
+        if (settled) return;
+        settled = true;
+        const err = new Error(spawnErr.message || 'Failed to spawn yt-dlp');
+        (err as any).command = command;
+        (err as any).exitCode = 1;
+        (err as any).stderr = stderrStr || spawnErr.message;
+        reject(err);
+      });
 
       childProcess.on('close', (code, signal) => {
         clearTimeout(killTimeout);
         if (slowTimer) clearTimeout(slowTimer);
         if (inactivityTimer) clearTimeout(inactivityTimer);
+        if (preStreamTimer) clearTimeout(preStreamTimer);
+        if (settled) return;
         
-        if (code !== 0 || isThrottled) {
-          if (isThrottled || signal === 'SIGTERM') {
-            const err = new Error('KILLED_THROTTLED: Download was too slow (< 100KiB/s)');
-            (err as any).command = command;
-            return reject(err);
-          }
-          if (fs.existsSync(outputPath)) {
+        if (isThrottled) {
+          settled = true;
+          const err = new Error('KILLED_THROTTLED: Download was too slow (< 100KiB/s)');
+          (err as any).command = command;
+          (err as any).exitCode = code ?? 1;
+          (err as any).stderr = stderrStr;
+          return reject(err);
+        }
+
+        if (code !== 0) {
+          if (signal !== 'SIGTERM' && fs.existsSync(outputPath)) {
+            settled = true;
             return resolve({ outputPath, command, finalSpeedBps: lastSpeedBps, heatmap: readHeatmapFromInfoJson(outputPath) });
           }
-          const rawMessage = [stderrStr, stdoutStr, `Exited with code ${code} signal ${signal}`].filter(Boolean).join('\n');
+          settled = true;
+          const errorLines = stderrStr
+            .split(/\r?\n/)
+            .map(l => l.trim())
+            .filter(l => /\bERROR:/i.test(l));
+          const timeoutNote = preStreamTimedOut
+            ? `Pre-stream deadline (${PRE_STREAM_DEADLINE_MS}ms) expired before download progress arrived`
+            : '';
+          const footer = `Exited with code ${code ?? 1} signal ${signal}`;
+          const rawMessage = [
+            ...errorLines,
+            stderrStr,
+            stdoutStr,
+            timeoutNote,
+            footer,
+          ].filter((part, idx, arr) => Boolean(part) && arr.indexOf(part) === idx).join('\n');
           const err = new Error(rawMessage);
           (err as any).command = command;
+          (err as any).exitCode = code ?? 1;
+          (err as any).stderr = stderrStr || rawMessage;
           return reject(err);
         }
 
@@ -439,6 +644,7 @@ export class DownloadIntelligenceEngine {
             .sort((a, b) => b.size - a.size);
 
           if (matches.length > 0) {
+            settled = true;
             const matchPath = path.join(dir, matches[0].name);
             try {
               fs.renameSync(matchPath, outputPath);
@@ -447,12 +653,16 @@ export class DownloadIntelligenceEngine {
               return resolve({ outputPath: matchPath, command, finalSpeedBps: lastSpeedBps, heatmap: readHeatmapFromInfoJson(matchPath) });
             }
           } else {
+            settled = true;
             const err = new Error(`File not found at ${outputPath}`);
             (err as any).command = command;
+            (err as any).exitCode = 1;
+            (err as any).stderr = stderrStr;
             return reject(err);
           }
         }
 
+        settled = true;
         resolve({ outputPath, command, finalSpeedBps: lastSpeedBps, heatmap: readHeatmapFromInfoJson(outputPath) });
       });
 

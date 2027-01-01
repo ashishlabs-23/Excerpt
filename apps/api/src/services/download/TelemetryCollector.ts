@@ -1,5 +1,5 @@
-import { DownloadAttempt, FailureCategory } from './types';
-import { EnvironmentInspector } from './EnvironmentInspector';
+import { DownloadAttempt } from './types';
+import { EnvironmentInspector, EnvironmentSnapshot } from './EnvironmentInspector';
 import { FailureClassifier } from './FailureClassifier';
 
 export class TelemetryCollector {
@@ -14,8 +14,8 @@ export class TelemetryCollector {
     this.attempt.command = command;
   }
 
-  public async populateEnvironment() {
-    const env = await EnvironmentInspector.getSnapshot();
+  public async populateEnvironment(preloadedEnv?: EnvironmentSnapshot) {
+    const env = preloadedEnv || await EnvironmentInspector.getSnapshot();
     this.attempt.ytDlpVersion = env.ytDlpVersion;
     this.attempt.ffmpegVersion = env.ffmpegVersion;
     this.attempt.pythonVersion = env.pythonVersion;
@@ -52,17 +52,36 @@ export class TelemetryCollector {
     if (info.isLowResolutionSource !== undefined) this.attempt.isLowResolutionSource = info.isLowResolutionSource;
   }
 
-  public recordFailure(durationMs: number, errorMsg: string, timings?: any) {
+  public recordFailure(durationMs: number, errorMsg: string, timings?: any, exitCode?: number) {
     const httpStatus = FailureClassifier.extractHttpStatus(errorMsg);
     this.attempt.httpStatus = httpStatus;
     this.attempt.failureCategory = FailureClassifier.classify(errorMsg, httpStatus);
-    
+    if (exitCode !== undefined) {
+      this.attempt.exitCode = exitCode;
+    }
+
     this.attempt.result = `failed (${this.attempt.failureCategory})`;
     this.attempt.duration_ms = durationMs;
     this.attempt.timings = timings;
-    
-    // Extract last 500 characters of stderr for debugging
-    this.attempt.stderr_tail = errorMsg.length > 500 ? errorMsg.substring(errorMsg.length - 500) : errorMsg;
+
+    this.attempt.stderr_tail = this.extractStderrTail(errorMsg);
+  }
+
+  private extractStderrTail(errorMsg: string): string {
+    const msg = errorMsg || '';
+    const lines = msg.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const errorLines = lines.filter(l => /\bERROR:/i.test(l));
+    if (errorLines.length > 0) {
+      const joinedErrors = errorLines.join('\n');
+      if (joinedErrors.length >= 500) {
+        return joinedErrors.slice(0, 500);
+      }
+      const rawTail = msg.length > 500 ? msg.substring(msg.length - 500) : msg;
+      return rawTail.includes(errorLines[errorLines.length - 1])
+        ? rawTail
+        : `${joinedErrors}\n${rawTail}`.slice(0, 500);
+    }
+    return msg.length > 500 ? msg.substring(msg.length - 500) : msg;
   }
 
   public build(): DownloadAttempt {

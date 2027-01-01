@@ -299,12 +299,8 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
     throw new Error(`CRITICAL STARTUP FAILURE: ${healthErr.message}`);
   }
 
-  // AI Health Check before starting
+  // Instantiate AI Service (healthCheck runs after Stage 0 source acquisition so it never delays download fast-fail)
   const aiService = new AIService();
-  const isAiHealthy = await aiService.healthCheck();
-  if (!isAiHealthy) {
-    console.warn(`[Worker]: AI Health Check ping failed. Pipeline will use heuristic/transcript-energy fallback if needed.`);
-  }
 
   const monitor = createPipelineMonitor();
   let tempDir = '';
@@ -518,22 +514,59 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
           console.warn('[Worker]: Non-fatal — failed to persist download_attempts early:', telErr.message);
         }
       } catch (dlError: any) {
-        if (dlError.attempts) {
-          debugData.download = { attempts: dlError.attempts };
-          await db.updateJob(jobId, {
-            debug_data: debugData,
-            performance_metrics: { download_attempts: dlError.attempts },
-          });
+        const dlAttempts = Array.isArray(dlError?.attempts)
+          ? dlError.attempts
+          : Array.isArray(dlError?.metadata?.attempts)
+            ? dlError.metadata.attempts
+            : [];
+        if (dlAttempts.length > 0) {
+          debugData.download = { attempts: dlAttempts };
+          try {
+            await db.updateJob(jobId, {
+              debug_data: debugData,
+              performance_metrics: { download_attempts: dlAttempts },
+            });
+          } catch {}
         }
         const { PipelineError, ErrorCategory } = require('@excerpt/clipping-core');
-        throw new PipelineError({
-          category: ErrorCategory.DOWNLOAD,
+        if (dlError instanceof PipelineError) {
+          const preservedCategory =
+            dlError.category || classifyPipelineError(dlError, 'download').category || ErrorCategory.DOWNLOAD;
+          const wrapped = new PipelineError({
+            category: preservedCategory,
+            code: dlError.code,
+            message: dlError.message || 'All download strategies failed.',
+            stage: dlError.stage || 'download',
+            component: dlError.component,
+            provider: dlError.provider,
+            jobId,
+            retryable: dlError.retryable ?? false,
+            exitCode: dlError.exitCode ?? 1,
+            rootCause: dlError.rootCause,
+            suggestedFix: dlError.suggestedFix,
+            metadata: { ...(dlError.metadata || {}), attempts: dlAttempts },
+            rawError: dlError,
+          });
+          (wrapped as any).attempts = dlAttempts;
+          (wrapped as any).stderr = dlError.stderr || dlError.rootCause;
+          throw wrapped;
+        }
+        const classifiedDl = classifyPipelineError(dlError, 'download');
+        const wrapped = new PipelineError({
+          category: classifiedDl.category || ErrorCategory.DOWNLOAD,
           message: dlError.message || 'All download strategies failed.',
           stage: 'download',
           jobId,
           retryable: false,
-          rawError: dlError
+          exitCode: dlError?.exitCode ?? 1,
+          rootCause: dlError?.rootCause || dlError?.stderr || dlError?.message,
+          suggestedFix: dlError?.suggestedFix,
+          metadata: { attempts: dlAttempts },
+          rawError: dlError,
         });
+        (wrapped as any).attempts = dlAttempts;
+        (wrapped as any).stderr = dlError?.stderr || dlError?.rootCause;
+        throw wrapped;
       }
       
       // Resolve actual downloaded file path (yt-dlp may merge or adjust extension)
@@ -639,6 +672,12 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
       execution_time_ms: monitor.stages.stage_0_input.durationMs,
       heatmap_segments_count: heatmap.length,
     };
+
+    // AI Health Check after Stage 0 source acquisition (never consumes download fast-fail budget)
+    const isAiHealthy = await aiService.healthCheck();
+    if (!isAiHealthy) {
+      console.warn(`[Worker]: AI Health Check ping failed. Pipeline will use heuristic/transcript-energy fallback if needed.`);
+    }
 
     // â”€â”€ Step 1: Transcription Retrieval â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     const stage1StartedAt = Date.now();
@@ -2534,6 +2573,14 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
     
     const terminalStatus = isCancel ? JobStatus.CANCELLED : JobStatus.FAILED;
     console.error(`[Worker]: ❌ Job ${jobId} ${isCancel ? 'CANCELLED' : 'FAILED'} (Attempt ${attempt}/${maxAttempts}):`, error.message);
+    const downloadAttempts = Array.isArray((error as any).attempts)
+      ? (error as any).attempts
+      : Array.isArray((error as any)?.metadata?.attempts)
+        ? (error as any).metadata.attempts
+        : Array.isArray((debugData as any)?.download?.attempts)
+          ? (debugData as any).download.attempts
+          : [];
+
     const totalExecutionTimeMs = Date.now() - monitor.startedAt;
     const performanceMetrics = {
       total: totalExecutionTimeMs,
@@ -2545,11 +2592,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
       nexus_ms:           monitor.stages.stage_2_to_12_nexus_modules?.durationMs ?? null,
       classification_ms:  monitor.stages.stage_1_5?.durationMs                ?? null,
       // Download attempt telemetry — preserved on failure so strategy stats stay accurate
-      download_attempts: (error as any).attempts
-        ? (error as any).attempts
-        : Array.isArray((debugData as any)?.download?.attempts)
-          ? (debugData as any).download.attempts
-          : [],
+      download_attempts: downloadAttempts,
       rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
       durationMs: totalExecutionTimeMs,
       hwAccel: process.env.EXCERPT_HW_ACCEL || (process.env.NODE_ENV === 'production' ? 'cpu' : 'qsv'),
@@ -2565,15 +2608,24 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
     };
 
     const classifiedError = classifyPipelineError(error);
-    const stderrTail = error.stderr ? error.stderr.split('\n').slice(-20).join('\n') : undefined;
+    const rawStderr =
+      (error as any).stderr ||
+      (error as any).rootCause ||
+      downloadAttempts[downloadAttempts.length - 1]?.stderr_tail;
+    const stderrTail =
+      typeof rawStderr === 'string' && rawStderr.length > 0
+        ? rawStderr.split('\n').slice(-20).join('\n')
+        : undefined;
 
     const errorDebugData = {
       ...debugData,
       stage: 'failed',
       operation: error.operation || 'unknown',
+      ytDlpVersion: envSnapshot?.ytDlpVersion || 'unknown',
       exit_code: error.exitCode || 1,
       error_type: classifiedError.category,
       summary: classifiedError.summary,
+      suggested_fix: (error as any).suggestedFix || undefined,
       stderr_tail: stderrTail,
       timestamp: new Date().toISOString(),
       raw_message: error.message
@@ -2582,7 +2634,7 @@ export const processVideoJob = async (jobId: string, data: any) => withLogContex
     try {
       if (isTerminal) {
         // IMPORTANT: If we are already in failed/cancelled state, do not override
-        const { data: latestJob } = await db.getJob(jobId);
+        const latestJob = await db.getJob(jobId);
         if (latestJob?.status !== JobStatus.FAILED && latestJob?.status !== JobStatus.CANCELLED) {
           await JobStateMachine.transition(db, jobId, terminalStatus, {
             failed_reason: error.message,

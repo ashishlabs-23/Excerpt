@@ -4,6 +4,8 @@ export type FailureCategory =
   | 'LOGIN_REQUIRED'
   | 'PRIVATE_VIDEO'
   | 'REGIONAL_BLOCK'
+  | 'PO_TOKEN_REQUIRED'
+  | 'FORMAT_UNAVAILABLE'
   | 'NETWORK'
   | 'TIMEOUT'
   | 'MERGE_ERROR'

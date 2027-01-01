@@ -12,8 +12,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
        opencv-python-headless==4.10.0.84 \
        mediapipe==0.10.21 \
        numpy==1.26.4 \
-    && curl -L https://github.com/yt-dlp/yt-dlp/releases/download/2024.12.13/yt-dlp -o /usr/local/bin/yt-dlp \
-    && chmod a+rx /usr/local/bin/yt-dlp \
+       yt-dlp \
+    && yt-dlp --version \
     && mkdir -p /opt/opencv-data \
     && curl -L https://raw.githubusercontent.com/opencv/opencv/4.x/data/haarcascades/haarcascade_frontalface_default.xml -o /opt/opencv-data/haarcascade_frontalface_default.xml
 ENV OPENCV_FACE_CASCADE=/opt/opencv-data/haarcascade_frontalface_default.xml

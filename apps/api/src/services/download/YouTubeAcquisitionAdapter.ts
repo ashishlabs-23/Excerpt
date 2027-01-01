@@ -1,10 +1,10 @@
 import fs from 'fs';
 import path from 'path';
-import { PipelineError, PipelineErrorCode } from '@excerpt/clipping-core';
+import { ErrorCategory, PipelineError, PipelineErrorCode } from '@excerpt/clipping-core';
 import { DownloadIntelligenceEngine } from './DownloadEngine';
+import { FailureClassifier } from './FailureClassifier';
 import { DownloadAttempt } from './types';
 import { HeatmapSegment } from './heatmapParser';
-import { withYtDlpCookies } from '../../lib/cookieHelper';
 
 export interface AcquisitionCapabilities {
   hasCookies: boolean;
@@ -43,7 +43,11 @@ export class YouTubeAcquisitionAdapter {
       process.env.PROXY_URL
     );
 
-    let hasCookies = Boolean(process.env.YOUTUBE_COOKIES || process.env.COOKIES_CONTENT);
+    let hasCookies = Boolean(
+      process.env.YTDLP_COOKIES_B64?.trim() ||
+      process.env.YOUTUBE_COOKIES ||
+      process.env.COOKIES_CONTENT
+    );
     if (!hasCookies) {
       const defaultCookiePath = path.join(process.cwd(), 'cookies.txt');
       if (fs.existsSync(defaultCookiePath) && fs.statSync(defaultCookiePath).size > 0) {
@@ -103,10 +107,15 @@ export class YouTubeAcquisitionAdapter {
     if (
       status === 403 ||
       lower.includes('sign in to confirm you') ||
+      lower.includes('confirm you\'re not a bot') ||
+      lower.includes('confirm you\u2019re not a bot') ||
+      lower.includes('not a robot') ||
       lower.includes('bot detection') ||
       lower.includes('bot verification') ||
-      lower.includes('confirm you’re not a robot') ||
-      lower.includes('confirm you\'re not a robot')
+      lower.includes('cookies are no longer valid') ||
+      lower.includes('login required') ||
+      lower.includes('sign in to verify your age') ||
+      lower.includes('age-restricted')
     ) {
       return {
         code: PipelineErrorCode.DownloadBotChallenge,
@@ -116,21 +125,42 @@ export class YouTubeAcquisitionAdapter {
       };
     }
 
-    // 4. Private / Deleted / Geo-blocked Video (HTTP 410 / 404) -> Permanent Failure
+    // 4. Private / Deleted / Geo-blocked Video (HTTP 410 / 404 / 400) -> Permanent Failure
     if (
       status === 410 ||
       status === 404 ||
+      status === 400 ||
       lower.includes('private video') ||
       lower.includes('video unavailable') ||
+      lower.includes('video is unavailable') ||
       lower.includes('this video is private') ||
+      lower.includes('this video has been removed') ||
       lower.includes('account associated with this video has been terminated') ||
-      lower.includes('video unavailable in your country')
+      lower.includes('unavailable in your country') ||
+      lower.includes('not made this video available in your country') ||
+      lower.includes('geo-restricted') ||
+      lower.includes('join this channel') ||
+      lower.includes('premieres in') ||
+      lower.includes('members-only')
     ) {
       return {
         code: PipelineErrorCode.DownloadPrivateVideo,
         retryable: false,
         reason: 'Video is private, removed, or unavailable.',
         suggestedFix: 'Verify the video URL is public and accessible in your region.',
+      };
+    }
+
+    // 5. Format Unavailable -> Non-retryable Download Failure
+    if (
+      lower.includes('requested format is not available') ||
+      lower.includes('no video formats found')
+    ) {
+      return {
+        code: PipelineErrorCode.DownloadFailed,
+        retryable: false,
+        reason: 'Requested video format is not available for this stream.',
+        suggestedFix: 'Check available formats or update yt-dlp.',
       };
     }
 
@@ -186,25 +216,49 @@ export class YouTubeAcquisitionAdapter {
       };
     } catch (err: any) {
       const rawMessage = err.message || String(err);
-      const classification = this.classifyFailure(rawMessage);
+      const attempts = Array.isArray((err as any).attempts) ? (err as any).attempts : [];
+      const lastAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : undefined;
+      const effectiveRootCause = (err as any).stderr || lastAttempt?.stderr_tail || rawMessage;
+      const conciseYtDlpError = FailureClassifier.extractConciseError(effectiveRootCause || rawMessage);
+      const classificationInput = [effectiveRootCause, rawMessage].filter(Boolean).join('\n');
+      const classification = this.classifyFailure(classificationInput, lastAttempt?.httpStatus);
 
-      console.error(`[YouTubeAcquisition]: ❌ Acquisition failed with [${classification.code}] (retryable=${classification.retryable}): ${classification.reason}`);
+      const category =
+        classification.code === PipelineErrorCode.DownloadBotChallenge ||
+        classification.code === PipelineErrorCode.PoTokenRequired ||
+        classification.code === PipelineErrorCode.DownloadPrivateVideo
+          ? ErrorCategory.AUTH
+          : classification.code === PipelineErrorCode.DownloadRateLimit
+            ? ErrorCategory.RATE_LIMIT
+            : ErrorCategory.DOWNLOAD;
 
-      throw new PipelineError({
+      const detailedMessage =
+        conciseYtDlpError && !classification.reason.includes(conciseYtDlpError)
+          ? `${classification.reason} (${conciseYtDlpError})`
+          : classification.reason;
+
+      console.error(`[YouTubeAcquisition]: ❌ Acquisition failed with [${classification.code}] (retryable=${classification.retryable}): ${detailedMessage}`);
+
+      const pipelineErr = new PipelineError({
+        category,
         code: classification.code,
-        message: classification.reason,
+        message: detailedMessage,
         stage: 'acquisition',
         component: 'YouTubeAcquisitionAdapter',
         provider: 'yt-dlp',
         retryable: classification.retryable,
+        exitCode: (err as any).exitCode ?? lastAttempt?.exitCode ?? 1,
         suggestedFix: classification.suggestedFix,
-        rootCause: rawMessage,
+        rootCause: effectiveRootCause,
         metadata: {
           url,
-          attempts: (err as any).attempts || [],
+          attempts,
           capabilities,
         },
       });
+      (pipelineErr as any).attempts = attempts;
+      (pipelineErr as any).stderr = (err as any).stderr || lastAttempt?.stderr_tail;
+      throw pipelineErr;
     }
   }
 
