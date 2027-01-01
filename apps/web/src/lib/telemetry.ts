@@ -1,5 +1,6 @@
 // Lightweight client-side telemetry — no external SDK required.
 // Batches events and flushes to /api/telemetry; falls back to console.debug in dev.
+import { apiUrl } from './api';
 
 export type TelemetryEvent =
   | { type: 'page_view'; path: string; referrer?: string }
@@ -80,16 +81,19 @@ class TelemetryClient {
     }
 
     try {
-      await fetch('/api/telemetry', {
+      const res = await fetch(apiUrl('/api/telemetry'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ events: batch }),
         // keepalive ensures the request completes even if the page unloads
         keepalive: true,
       });
+      if (!res.ok) {
+        // Drop batch on non-2xx (e.g. 404/401) so memory never grows unboundedly
+        return;
+      }
     } catch {
-      // Re-queue events on network failure (best-effort)
-      this.queue.unshift(...batch);
+      // Best-effort telemetry: drop failed batches instead of re-queueing forever
     }
   }
 

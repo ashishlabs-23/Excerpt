@@ -123,23 +123,26 @@ export default function AuthPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === "signup" && (
               <div>
-                <label className="block text-[11px] font-black uppercase tracking-wider text-white/50 mb-2">
+                <label htmlFor="auth-full-name" className="block text-[11px] font-black uppercase tracking-wider text-white/50 mb-2">
                   Full Name (Optional)
                 </label>
                 <div className="relative">
                   <input
+                    id="auth-full-name"
+                    name="fullName"
                     type="text"
+                    autoComplete="name"
                     placeholder="Enter your name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="w-full bg-slate-950/60 border border-white/10 rounded-xl py-3 px-4 text-xs font-medium text-white placeholder-white/20 focus:outline-none focus:border-primary/60 transition-colors"
+                    className="w-full bg-slate-950/60 border border-white/10 rounded-xl py-3 px-4 text-xs font-medium text-white placeholder-white/20 focus:outline-none focus:border-primary/60 transition-colors [&:-webkit-autofill]:[box-shadow:0_0_0_1000px_#020617_inset] [&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff]"
                   />
                 </div>
               </div>
             )}
 
             <div>
-              <label className="block text-[11px] font-black uppercase tracking-wider text-white/50 mb-2">
+              <label htmlFor="auth-email" className="block text-[11px] font-black uppercase tracking-wider text-white/50 mb-2">
                 Email Address
               </label>
               <div className="relative">
@@ -147,18 +150,21 @@ export default function AuthPage() {
                   <Mail className="w-4 h-4" />
                 </div>
                 <input
+                  id="auth-email"
+                  name="email"
                   type="email"
+                  autoComplete="email"
                   required
                   placeholder="name@company.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-slate-950/60 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-xs font-medium text-white placeholder-white/20 focus:outline-none focus:border-primary/60 transition-colors"
+                  className="w-full bg-slate-950/60 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-xs font-medium text-white placeholder-white/20 focus:outline-none focus:border-primary/60 transition-colors [&:-webkit-autofill]:[box-shadow:0_0_0_1000px_#020617_inset] [&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] font-black uppercase tracking-wider text-white/50 mb-2">
+              <label htmlFor="auth-password" className="block text-[11px] font-black uppercase tracking-wider text-white/50 mb-2">
                 Password
               </label>
               <div className="relative">
@@ -166,12 +172,15 @@ export default function AuthPage() {
                   <Lock className="w-4 h-4" />
                 </div>
                 <input
+                  id="auth-password"
+                  name="password"
                   type="password"
+                  autoComplete={mode === "signin" ? "current-password" : "new-password"}
                   required
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-slate-950/60 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-xs font-medium text-white placeholder-white/20 focus:outline-none focus:border-primary/60 transition-colors"
+                  className="w-full bg-slate-950/60 border border-white/10 rounded-xl py-3 pl-10 pr-4 text-xs font-medium text-white placeholder-white/20 focus:outline-none focus:border-primary/60 transition-colors [&:-webkit-autofill]:[box-shadow:0_0_0_1000px_#020617_inset] [&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff]"
                 />
               </div>
             </div>

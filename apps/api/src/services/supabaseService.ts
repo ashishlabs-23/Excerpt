@@ -24,13 +24,14 @@ function getSupabase(): SupabaseClient {
     
     // Resilient Fetch with Retry Logic for Docker DNS constraints (EAI_AGAIN) and HTTP 5xx timeouts
     const isDev = process.env.NODE_ENV !== 'production' || process.env.DISABLE_OWNERSHIP_CHECKS === 'true';
+    const isFirebasePrimary = process.env.DB_PROVIDER === 'firebase';
     const resilientFetch = async (input: any, init?: any): Promise<Response> => {
       let attempt = 0;
-      const maxRetries = isDev ? 1 : 5;
+      const maxRetries = (isDev || isFirebasePrimary) ? 1 : 5;
       while (attempt < maxRetries) {
         const controller = new AbortController();
         const isStorage = typeof input === 'string' && input.includes('/storage/v1/');
-        const timeoutMs = isDev ? 2000 : (isStorage ? 120000 : 30000);
+        const timeoutMs = isFirebasePrimary ? 1500 : (isDev ? 2000 : (isStorage ? 120000 : 30000));
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
         try {
           const res = await fetch(input, { ...init, signal: controller.signal });
@@ -42,7 +43,7 @@ function getSupabase(): SupabaseClient {
         } catch (e: any) {
           clearTimeout(timeoutId);
           attempt++;
-          if (isDev || attempt === maxRetries) throw e;
+          if (isDev || isFirebasePrimary || attempt === maxRetries) throw e;
           const backoffMs = Math.min(1000 * Math.pow(2, attempt - 1), 10000);
           console.warn(`[Supabase Fetch]: Transient error (${e.message || 'Timeout'}). Retrying in ${backoffMs}ms... (Attempt ${attempt}/${maxRetries})`);
           await new Promise(r => setTimeout(r, backoffMs));
@@ -79,6 +80,16 @@ export class DatabaseService {
   }
 
   async createJob(jobData: any) {
+    if (process.env.DB_PROVIDER === 'firebase') {
+      const id = jobData.id || crypto.randomUUID();
+      const now = new Date().toISOString();
+      const record = { ...jobData, id, created_at: jobData.created_at || now, updated_at: now };
+      const queue = firebaseDb.readQueue();
+      queue.jobs = queue.jobs || {};
+      queue.jobs[id] = record;
+      firebaseDb.writeQueue(queue);
+      return record;
+    }
     const { data, error } = await this.db
       .from('jobs')
       .insert(jobData)

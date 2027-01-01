@@ -1,5 +1,6 @@
 'use client';
 import React, { useEffect, useState } from 'react';
+import { getApiBaseUrl } from '@/lib/api';
 
 export default function DiagnosticsPage() {
   const [jobs, setJobs] = useState<any[]>([]);
@@ -10,7 +11,7 @@ export default function DiagnosticsPage() {
 
   const fetchDiagnostics = async () => {
     try {
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8010';
+      const apiBase = getApiBaseUrl();
       const [jobsRes, workersRes] = await Promise.all([
         fetch(`${apiBase}/api/diagnostics/jobs`, {
           headers: { 'x-admin-secret': adminSecret }
