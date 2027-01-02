@@ -277,7 +277,7 @@ export const UploadZone: React.FC<UploadZoneProps> = ({ onUploadComplete, initia
     activeRequestRef.current = "file";
     setIsLoading(true);
     setUploadStatus({ progress: 0, message: "Preparing upload…", type: "uploading" });
-    const DIRECT_UPLOAD_THRESHOLD_BYTES = 50 * 1024 * 1024; // 50MB
+    const DIRECT_UPLOAD_THRESHOLD_BYTES = 5 * 1024 * 1024; // 5MB — bypass Render 384MB RAM for almost all videos
     try {
       const headers = await authHeaders();
 
