@@ -125,17 +125,18 @@ export class IntelligenceStage implements PipelineStage<IntelligenceInput, Intel
       if (isMultiModalEnabled('event_engine') && isV2Category && !isDraftMode) {
         console.log(`[IntelligenceStage]: Category '${pipelineContext.category.category}' qualifies for V2 Multi-Modal event detection.`);
         try {
-          // Crowd Excitement
-          await this.crowdExcitementEngine.generateTimeline(inputPath, pipelineContext);
+          // Run independent detectors concurrently to cut Stage 2 wall-clock latency
+          const [, , celResult] = await Promise.allSettled([
+            this.crowdExcitementEngine.generateTimeline(inputPath, pipelineContext),
+            this.replayDetector.detect(inputPath, pipelineContext),
+            this.celebrationDetector.detect(inputPath, pipelineContext),
+          ]);
+          const celEvents = celResult.status === 'fulfilled' ? celResult.value : [];
 
-          // Commentary Emotions
+          // Commentary Emotions (opt-in)
           if (process.env.EXCERPT_NEXUS_COMMENTARY_EMOTION === 'true') {
             await this.commentaryEmotionEngine.analyze(inputPath, pipelineContext);
           }
-
-          // Replay & Celebration
-          await this.replayDetector.detect(inputPath, pipelineContext);
-          const celEvents = await this.celebrationDetector.detect(inputPath, pipelineContext);
 
           // Event Engine
           await this.eventEngine.detect(inputPath, pipelineContext);

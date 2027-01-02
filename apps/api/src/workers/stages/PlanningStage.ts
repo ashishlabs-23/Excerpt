@@ -3,6 +3,16 @@ import { DatabaseService } from '../../services/supabaseService';
 import { MicroJumpCutter } from '../../services/intelligence/MicroJumpCutter';
 import { PipelineStage, StageResult } from './types';
 
+const REFERENT_CUE_RE =
+  /\b(look at|right here|this screen|this chart|this graph|this slide|watch this|on the screen|on screen|see that|show you|right there|on the left|on the right|this play|that play)\b/i;
+
+function stableStringify(obj: any): string {
+  if (obj === null || typeof obj !== 'object') return JSON.stringify(obj);
+  if (Array.isArray(obj)) return `[${obj.map(stableStringify).join(',')}]`;
+  const keys = Object.keys(obj).sort();
+  return `{${keys.map(k => `${JSON.stringify(k)}:${stableStringify(obj[k])}`).join(',')}}`;
+}
+
 export interface PlanningInput {
   jobId: string;
   videoUrl: string;
@@ -68,12 +78,7 @@ export class PlanningStage implements PipelineStage<PlanningInput, PlanningOutpu
           continue;
         }
 
-        const cropPlan = (clip as any).nexus_metadata?.crop_plan || {};
-
-        // Compute render cache hash
-        const hashPayload = `${videoUrl}_${renderStart}_${renderEnd}_${JSON.stringify(cropPlan || {})}`;
-        const candidateHash = crypto.createHash('md5').update(hashPayload).digest('hex');
-        const generationKey = candidateHash;
+        const cropPlan = { ...((clip as any).nexus_metadata?.crop_plan || {}) };
 
         const clipTitle = (clip as any).enhancements?.title || clip.title || `Viral Fragment #${clipId.slice(0, 4)}`;
         const hookText = (clip as any).enhancements?.hook || clip.hook || clip.content;
@@ -85,6 +90,22 @@ export class PlanningStage implements PipelineStage<PlanningInput, PlanningOutpu
           (w: any) => typeof w.start === 'number' && typeof w.end === 'number' && w.start >= (renderStart - 0.25) && w.end <= (renderEnd + 0.25)
         );
         (clip as any).words = rawClipWords;
+
+        // Zero-GPU speaker-referent framing: widen to FIT_BLUR when speaker points to something on-screen
+        const clipTranscriptSample = rawClipWords.map((w: any) => w.word || '').join(' ') || String(clip.content || '');
+        if (!cropPlan.layout_mode && REFERENT_CUE_RE.test(clipTranscriptSample)) {
+          cropPlan.layout_mode = 'FIT_BLUR';
+          cropPlan.referent_framing_triggered = true;
+          (clip as any).nexus_metadata = {
+            ...((clip as any).nexus_metadata || {}),
+            crop_plan: cropPlan,
+          };
+        }
+
+        // Compute render cache hash with sorted keys after final cropPlan so property order never causes cache misses
+        const hashPayload = `${videoUrl}_${renderStart}_${renderEnd}_${stableStringify(cropPlan)}`;
+        const candidateHash = crypto.createHash('md5').update(hashPayload).digest('hex');
+        const generationKey = candidateHash;
 
         // Plan micro jump-cuts to eliminate pauses (bypassed for documentary/macro narrative to preserve dramatic pacing)
         const isDocumentary = generationMode === 'documentary' || (clip as any).scale_type === 'macro';

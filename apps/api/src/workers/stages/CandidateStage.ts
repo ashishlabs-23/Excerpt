@@ -71,8 +71,9 @@ export class CandidateStage implements PipelineStage<CandidateInput, CandidateOu
     let rankedCandidates: any[] = [];
 
     try {
-      // 1. If StoryGraph exists, generate candidates & run critic
-      if (storyGraph?.stories && Array.isArray(storyGraph.stories) && storyGraph.stories.length > 0) {
+      // 1. If StoryGraph exists and V2 won't immediately overwrite candidates, generate & rank stories
+      const usingV2Direct = isV2PipelineUsed && v2Candidates.length > 0;
+      if (!usingV2Direct && storyGraph?.stories && Array.isArray(storyGraph.stories) && storyGraph.stories.length > 0) {
         console.log(`[CandidateStage]: 🎬 Generating Candidates from StoryGraph & Executing Critic...`);
         for (const story of storyGraph.stories) {
           this.candidateGenerator.generateCandidates(story, {
@@ -153,7 +154,12 @@ export class CandidateStage implements PipelineStage<CandidateInput, CandidateOu
           } else {
             generationMode = 'ai';
             // Head-to-head relative rerank breaks narrow score clustering on >= 3 finalists
-            if (candidates.length >= 3 && typeof (aiService as any).rerankFinalistsHeadToHead === 'function') {
+            const topGap =
+              candidates.length >= 2
+                ? Math.abs(Number(candidates[0]?.virality_score ?? candidates[0]?.clip_score ?? 0) - Number(candidates[1]?.virality_score ?? candidates[1]?.clip_score ?? 0))
+                : 0;
+            const skipRerank = numClips === 1 && topGap >= 12;
+            if (!skipRerank && candidates.length >= 3 && typeof (aiService as any).rerankFinalistsHeadToHead === 'function') {
               candidates = await aiService.rerankFinalistsHeadToHead(candidates, intent || 'viral');
             }
           }

@@ -1,6 +1,7 @@
 import Groq from "groq-sdk";
 import fs from "fs";
 import path from "path";
+import pLimit from "p-limit";
 import { VideoProcessor, getBinaryPath } from "./videoProcessor";
 import { TranscriptionCircuitBreaker } from "./TranscriptionCircuitBreaker";
 
@@ -106,13 +107,23 @@ export class TranscriptionService {
         return { text: '', segments: [], words: [] };
       }
 
+      // Decode audio chunks concurrently (max 3 in flight) while preserving strict chunk ordering
+      const limit = pLimit(3);
+      const chunkResults = await Promise.all(
+        chunks.map((chunkPath, i) =>
+          limit(async () => {
+            console.log(`[TranscriptionService]: 📡 Neural Decode -> Chunk ${i + 1}/${chunks.length}...`);
+            return this._transcribeChunk(chunkPath);
+          })
+        )
+      );
+
       let fullText = '';
       let allSegments: any[] = [];
       let allWords: any[] = [];
 
-      for (let i = 0; i < chunks.length; i++) {
-        console.log(`[TranscriptionService]: 📡 Neural Decode -> Chunk ${i + 1}/${chunks.length}...`);
-        const result = await this._transcribeChunk(chunks[i]);
+      for (let i = 0; i < chunkResults.length; i++) {
+        const result = chunkResults[i];
 
         const chunkStart = i * 600;
         const chunkEnd = chunkStart + 600;
