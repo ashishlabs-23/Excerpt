@@ -22,6 +22,7 @@ if (envPath) {
 }
 
 // Render Secret Files mount at /etc/secrets/<name> and are not auto-loaded into process.env
+const loadedSecretDiag: Array<{ file: string; parsed: number; err: string | null }> = [];
 if (fs.existsSync('/etc/secrets')) {
   const secretEnvFiles = fs
     .readdirSync('/etc/secrets')
@@ -31,6 +32,7 @@ if (fs.existsSync('/etc/secrets')) {
     const fullPath = path.join('/etc/secrets', file);
     const result = dotenv.config({ path: fullPath, override: true });
     const parsedKeys = result.parsed ? Object.keys(result.parsed) : [];
+    loadedSecretDiag.push({ file, parsed: parsedKeys.length, err: result.error ? result.error.message : null });
     const groqHash = process.env.GROQ_API_KEY
       ? require('crypto').createHash('sha256').update(process.env.GROQ_API_KEY).digest('hex').slice(0, 8)
       : 'none';
@@ -398,6 +400,16 @@ async function bootstrap() {
   }
 
   // Health Check - Fast
+  // Root route so hitting the API domain directly doesn't return 404 Cannot GET /
+  app.get('/', (_req: express.Request, res: express.Response) => {
+    res.status(200).json({
+      service: 'excerpt-api',
+      status: 'ok',
+      app: 'https://excerpt-d0ab8.web.app',
+      health: '/health/details',
+    });
+  });
+
   app.get('/health', (req: express.Request, res: express.Response) => {
     res.status(200).send('alive');
   });
@@ -480,6 +492,15 @@ async function bootstrap() {
             return null;
           }
         })()
+      },
+      config: {
+        secretFiles: loadedSecretDiag,
+        dbProvider: process.env.DB_PROVIDER || 'UNSET',
+        hasFirebaseKey: Boolean(process.env.FIREBASE_PRIVATE_KEY),
+        groqLen: (process.env.GROQ_API_KEY || '').length,
+        groqFp: process.env.GROQ_API_KEY
+          ? require('crypto').createHash('sha256').update(process.env.GROQ_API_KEY).digest('hex').slice(0, 8)
+          : 'none',
       }
     });
   });
