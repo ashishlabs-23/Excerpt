@@ -22,9 +22,16 @@ if (envPath) {
 }
 
 // Render Secret Files mount at /etc/secrets/<name> and are not auto-loaded into process.env
-if (fs.existsSync('/etc/secrets/.env')) {
-  dotenv.config({ path: '/etc/secrets/.env', override: true });
-  console.log('[Config]: Loaded Render Secret File /etc/secrets/.env');
+if (fs.existsSync('/etc/secrets')) {
+  const secretEnvFiles = fs
+    .readdirSync('/etc/secrets')
+    .filter((f) => f === '.env' || f.endsWith('.env'))
+    .sort((a, b) => (a === '.env' ? 1 : b === '.env' ? -1 : a.localeCompare(b)));
+  for (const file of secretEnvFiles) {
+    const fullPath = path.join('/etc/secrets', file);
+    dotenv.config({ path: fullPath, override: true });
+    console.log(`[Config]: Loaded Render Secret File ${fullPath}`);
+  }
 }
 
 installConsoleLogger();
