@@ -207,12 +207,13 @@ describe('R1 — YouTube Download Fast-Fail & Failure Diagnostics', () => {
 
       expect(caught).toBeInstanceOf(Error);
       expect(elapsedMs).toBeLessThan(1000);
-      expect(runStrategySpy).toHaveBeenCalledTimes(1);
-      expect(attemptedStrategies[0]).toBe('web-cookies');
+      expect(runStrategySpy).toHaveBeenCalledTimes(2);
+      expect(attemptedStrategies).toEqual(['android_vr', 'tv-cookies']);
       expect(caught.failureCategory).toBe('BOT_DETECTION');
-      expect(caught.attempts).toHaveLength(1);
-      expect(caught.attempts[0].strategyId).toBe('web-cookies');
-      expect(caught.attempts[0].exitCode).toBe(1);
+      expect(caught.attempts).toHaveLength(2);
+      expect(caught.attempts[0].strategyId).toBe('android_vr');
+      expect(caught.attempts[1].strategyId).toBe('tv-cookies');
+      expect(caught.attempts[1].exitCode).toBe(1);
     });
 
     it('fast-fails during probeDuration when bot detection hits without cookies', async () => {
@@ -275,7 +276,7 @@ describe('R1 — YouTube Download Fast-Fail & Failure Diagnostics', () => {
       expect(caught.attempts[0].failureCategory).toBe('UNKNOWN');
     });
 
-    it('passes preStreamDeadlineAt to runStrategy and skips launching even strategy #1 if probeDuration already exhausted PRE_STREAM_DEADLINE_MS', async () => {
+    it('starts a fresh PRE_STREAM_DEADLINE_MS budget after probeDuration completes so probe latency does not starve strategy #1', async () => {
       mockEnvForDownload(null);
       const engine = new DownloadIntelligenceEngine();
       let virtualNow = 1_700_000_000_000;
@@ -285,7 +286,15 @@ describe('R1 — YouTube Download Fast-Fail & Failure Diagnostics', () => {
         virtualNow += 12_000; // probe took > 11500ms
         return 60;
       });
-      const runStrategySpy = jest.spyOn(engine as any, 'runStrategy');
+      const runStrategySpy = jest.spyOn(engine as any, 'runStrategy').mockImplementation(async (...args: unknown[]) => {
+        const preStreamDeadlineAt = args[7] as number | undefined;
+        expect(preStreamDeadlineAt).toBe(1_700_000_012_000 + 11_500);
+        virtualNow += 12_000;
+        const err = new Error('Transport error');
+        (err as any).stderr = 'Transport error';
+        (err as any).exitCode = 2;
+        throw err;
+      });
 
       let caught: any;
       try {
@@ -295,8 +304,9 @@ describe('R1 — YouTube Download Fast-Fail & Failure Diagnostics', () => {
       }
 
       expect(caught).toBeInstanceOf(Error);
-      expect(runStrategySpy).not.toHaveBeenCalled();
-      expect(caught.attempts).toHaveLength(0);
+      expect(runStrategySpy).toHaveBeenCalledTimes(1);
+      expect(caught.attempts).toHaveLength(1);
+      expect(caught.attempts[0].strategyId).toBe('android_vr');
     });
 
     it('preserves stderrStr when inactivityTimer sends SIGTERM (isThrottled === false)', async () => {

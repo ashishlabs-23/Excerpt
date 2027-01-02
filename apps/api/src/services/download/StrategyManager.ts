@@ -2,23 +2,9 @@ import { DownloadStrategy } from './types';
 
 const DEFAULT_STRATEGIES: DownloadStrategy[] = [
   {
-    id: 'direct-hd',
-    resolutionCap: '1080',
-    useCookies: false,
-    maxRetries: 0,
-    rateLimit: '35M'
-  },
-  {
     id: 'android_vr',
     resolutionCap: '1080',
-    extractorArgs: 'youtube:player_client=android_vr,tv',
-    useCookies: false,
-    maxRetries: 0,
-    rateLimit: '35M'
-  },
-  {
-    id: 'hd-m3u8',
-    resolutionCap: '1080',
+    extractorArgs: 'youtube:player_client=android_vr;player_skip=webpage,configs',
     useCookies: false,
     maxRetries: 0,
     rateLimit: '35M'
@@ -26,7 +12,62 @@ const DEFAULT_STRATEGIES: DownloadStrategy[] = [
   {
     id: 'tv',
     resolutionCap: '1080',
-    extractorArgs: 'youtube:player_client=tv',
+    extractorArgs: 'youtube:player_client=tv;player_skip=webpage,configs',
+    useCookies: false,
+    maxRetries: 0,
+    rateLimit: '35M'
+  },
+  {
+    id: 'ios',
+    resolutionCap: '1080',
+    extractorArgs: 'youtube:player_client=ios;player_skip=webpage,configs',
+    useCookies: false,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    maxRetries: 0,
+    rateLimit: '35M'
+  },
+  {
+    id: 'mweb',
+    resolutionCap: '1080',
+    extractorArgs: 'youtube:player_client=mweb;player_skip=webpage,configs',
+    useCookies: false,
+    maxRetries: 0,
+    rateLimit: '25M'
+  },
+  {
+    id: 'web_embedded',
+    resolutionCap: '1080',
+    extractorArgs: 'youtube:player_client=web_embedded',
+    useCookies: false,
+    maxRetries: 0,
+    rateLimit: '35M'
+  },
+  {
+    id: 'tv_embedded',
+    resolutionCap: '1080',
+    extractorArgs: 'youtube:player_client=tv_embedded',
+    useCookies: false,
+    maxRetries: 0,
+    rateLimit: '25M'
+  },
+  {
+    id: 'android_creator',
+    resolutionCap: '1080',
+    extractorArgs: 'youtube:player_client=android_creator;player_skip=webpage,configs',
+    useCookies: false,
+    maxRetries: 0,
+    rateLimit: '25M'
+  },
+  {
+    id: 'direct-hd',
+    resolutionCap: '1080',
+    useCookies: false,
+    maxRetries: 0,
+    rateLimit: '35M'
+  },
+  {
+    id: 'hd-m3u8',
+    resolutionCap: '1080',
     useCookies: false,
     maxRetries: 0,
     rateLimit: '35M'
@@ -40,69 +81,20 @@ const DEFAULT_STRATEGIES: DownloadStrategy[] = [
     rateLimit: '30M'
   },
   {
+    id: 'tv-cookies',
+    resolutionCap: '1080',
+    extractorArgs: 'youtube:player_client=tv;player_skip=webpage,configs',
+    useCookies: true,
+    maxRetries: 0,
+    rateLimit: '30M'
+  },
+  {
     id: 'web-cookies',
     resolutionCap: '1080',
     extractorArgs: 'youtube:player_client=web',
     useCookies: true,
-    maxRetries: 1,
+    maxRetries: 0,
     rateLimit: '30M'
-  },
-  {
-    id: 'ios',
-    resolutionCap: '1080',
-    extractorArgs: 'youtube:player_client=ios',
-    useCookies: false, 
-    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
-    maxRetries: 0,
-    rateLimit: '35M'
-  },
-  {
-    id: 'web_embedded',
-    resolutionCap: '1080',
-    extractorArgs: 'youtube:player_client=web_embedded',
-    useCookies: false,
-    maxRetries: 0,
-    rateLimit: '35M'
-  },
-  {
-    id: 'android',
-    resolutionCap: '1080',
-    extractorArgs: 'youtube:player_client=android_vr,tv',
-    useCookies: false, 
-    maxRetries: 0,
-    rateLimit: '25M'
-  },
-  {
-    id: 'mweb',
-    resolutionCap: '1080',
-    extractorArgs: 'youtube:player_client=mweb',
-    useCookies: false, 
-    maxRetries: 0,
-    rateLimit: '25M'
-  },
-  {
-    id: 'tv-cookies',
-    resolutionCap: '1080',
-    extractorArgs: 'youtube:player_client=tv',
-    useCookies: true,
-    maxRetries: 1,
-    rateLimit: '30M'
-  },
-  {
-    id: 'tv_embedded',
-    resolutionCap: '1080',
-    extractorArgs: 'youtube:player_client=tv_embedded',
-    useCookies: false,
-    maxRetries: 0,
-    rateLimit: '25M'
-  },
-  {
-    id: 'android_creator',
-    resolutionCap: '1080',
-    extractorArgs: 'youtube:player_client=android_creator',
-    useCookies: false,
-    maxRetries: 0,
-    rateLimit: '25M'
   }
 ];
 

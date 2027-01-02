@@ -178,7 +178,6 @@ export class DownloadIntelligenceEngine {
     return withYtDlpCookies(async (cookiePath) => {
       const envSnapshot = await EnvironmentInspector.getSnapshot();
       const downloadStartMs = Date.now();
-      const preStreamDeadlineAt = downloadStartMs + PRE_STREAM_DEADLINE_MS;
       let hasStreamedBytes = false;
       const attempts: DownloadAttempt[] = [];
       let lastErrorMsg = '';
@@ -207,12 +206,15 @@ export class DownloadIntelligenceEngine {
         throw e;
       }
 
+      // Start strategy pre-stream deadline after probeDuration so probe latency doesn't starve Innertube fallbacks
+      const preStreamDeadlineAt = Date.now() + PRE_STREAM_DEADLINE_MS;
+
       const rawStrategies = this.strategyManager.getStrategiesForVideo(duration);
       const hasCookies = Boolean(cookiePath);
       const orderedStrategies = hasCookies
         ? [
-            ...rawStrategies.filter(s => s.useCookies),
             ...rawStrategies.filter(s => !s.useCookies),
+            ...rawStrategies.filter(s => s.useCookies),
           ]
         : rawStrategies.filter(s => !s.useCookies);
 
@@ -414,6 +416,8 @@ export class DownloadIntelligenceEngine {
       }
 
       args.push(
+        '--js-runtimes', 'node',
+        '--sleep-requests', '0.5',
         '--geo-bypass',
         '--write-info-json',
         '--no-write-subs',
