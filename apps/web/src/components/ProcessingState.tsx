@@ -27,6 +27,9 @@ interface ProcessingStateProps {
 
 function sanitizePublicError(msg?: string): string | undefined {
   if (!msg) return msg;
+  if (/expired_api_key|Invalid API Key/i.test(msg)) {
+    return 'Transcription service key is invalid or expired. Please update the server API key.';
+  }
   const cleaned = msg
     .replace(/\s*\(\[debug\][\s\S]*$/i, '')
     .replace(/\s*Command-line config:[\s\S]*$/i, '')
@@ -298,11 +301,11 @@ export const ProcessingState: React.FC<ProcessingStateProps> = ({ status, progre
                 >
                   <div className="flex gap-3 items-start">
                     <AlertTriangle size={18} className="text-red-400 shrink-0" />
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <h4 className="text-[10px] font-black uppercase tracking-wider text-red-400 mb-1">
                         {displayError.toLowerCase().includes('download') ? 'Download Blocked' : 'Pipeline Interrupted'}
                       </h4>
-                      <p className="text-[10px] text-red-200/60 leading-normal font-semibold italic">
+                      <p className="text-[10px] text-red-200/60 leading-normal font-semibold italic break-words overflow-hidden">
                         {sanitizePublicError(displayError)}
                         {displayError.toLowerCase().includes('download') && (
                           <strong className="text-red-400 block mt-1">
