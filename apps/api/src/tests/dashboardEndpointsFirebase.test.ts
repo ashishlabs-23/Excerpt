@@ -327,7 +327,7 @@ describe('R2 — Dashboard Endpoints, Firestore Sync & Supabase Fast-Fail', () =
         ...headers,
       },
     });
-    const body = await res.json();
+    const body = JSON.parse(await res.text());
     return { status: res.status, body, elapsedMs: Date.now() - start };
   }
 
