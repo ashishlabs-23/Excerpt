@@ -21,6 +21,12 @@ if (envPath) {
   console.warn('[Config]: No .env file found, using process env');
 }
 
+// Render Secret Files mount at /etc/secrets/<name> and are not auto-loaded into process.env
+if (fs.existsSync('/etc/secrets/.env')) {
+  dotenv.config({ path: '/etc/secrets/.env', override: true });
+  console.log('[Config]: Loaded Render Secret File /etc/secrets/.env');
+}
+
 installConsoleLogger();
 
 // YTDLP_COOKIES_B64 is optional; when set, cookieHelper.ts decodes it for yt-dlp fallback downloads.
