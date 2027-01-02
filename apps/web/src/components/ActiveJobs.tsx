@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, Cpu, Hourglass, CheckCircle2, AlertCircle, Play, XCircle, RotateCcw, Film, Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { authFetch } from '@/lib/api';
 import { JobCardSkeleton } from '@/components/ui/Skeleton';
+import { sanitizePublicError } from '@/components/ProcessingState';
 
 interface Job {
   id: string;
@@ -385,8 +386,8 @@ export const ActiveJobs: React.FC<{ onJobSelect?: (job: any) => void }> = ({ onJ
                             {job.debug_data?.stage ? `Stage: ${job.debug_data.stage}` : ''}
                           </span>
                         </div>
-                        <div className="text-[11px] font-medium text-red-200 leading-snug">
-                          {job.failed_reason || "Video analysis failed"}
+                        <div className="text-[11px] font-medium text-red-200 leading-snug break-words overflow-hidden">
+                          {sanitizePublicError(job.failed_reason) || "Video analysis failed"}
                         </div>
                         {job.debug_data?.suggested_fix && (
                           <div className="text-[10px] font-medium text-amber-300/90 pt-1 border-t border-red-500/15">

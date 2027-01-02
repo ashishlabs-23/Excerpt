@@ -25,7 +25,7 @@ interface ProcessingStateProps {
   stageLabel?: string;
 }
 
-function sanitizePublicError(msg?: string): string | undefined {
+export function sanitizePublicError(msg?: string): string | undefined {
   if (!msg) return msg;
   if (/expired_api_key|Invalid API Key/i.test(msg)) {
     return 'Transcription service key is invalid or expired. Please update the server API key.';

@@ -129,7 +129,9 @@ export default function DashboardPage() {
     const pollStatus = async () => {
       if (pollGenerationRef.current !== generation) return;
       try {
-        const response = await authFetch(`/api/video/status/${lastJobId}`);
+        const response = await authFetch(`/api/video/status/${lastJobId}`, {
+          cache: 'no-store',
+        });
         if (pollGenerationRef.current !== generation) return;
         const data = await response.json();
         
