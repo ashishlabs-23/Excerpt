@@ -1,5 +1,6 @@
 import { execFile } from 'child_process';
 import fs from 'fs';
+import { getBinaryPath } from '../videoProcessor';
 import {
   MediaProbeData,
   MediaStreamInfo,
@@ -79,7 +80,7 @@ export class MediaProbeService {
 
   public static runFfprobe(filePath: string): Promise<any> {
     return new Promise((resolve, reject) => {
-      const bin = process.env.FFPROBE_PATH || 'ffprobe';
+      const bin = getBinaryPath('ffprobe');
       const args = ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', filePath];
 
       execFile(bin, args, { timeout: 15000 }, (err, stdout) => {

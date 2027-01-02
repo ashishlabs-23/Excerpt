@@ -6,6 +6,7 @@ import { requireUserJWT } from '../middleware/firebaseAuth';
 import { adminAuth } from '../middleware/adminAuth';
 import { AIService } from '../services/aiService';
 import { EnvironmentInspector } from '../services/download/EnvironmentInspector';
+import { getBinaryPath } from '../services/videoProcessor';
 import { RetentionService } from '../services/RetentionService';
 import { workerRegistry } from '../index';
 const router: Router = Router();
@@ -256,7 +257,7 @@ router.get('/self-test', requireUserJWT, async (req: Request, res: Response) => 
 
   // 2. FFmpeg Check
   await runCheck('FFmpeg', async () => {
-    await execFileAsync(process.env.FFMPEG_PATH || 'ffmpeg', ['-version'], { timeout: 5000 });
+    await execFileAsync(getBinaryPath('ffmpeg'), ['-version'], { timeout: 5000 });
   });
 
   // 3. yt-dlp Check
