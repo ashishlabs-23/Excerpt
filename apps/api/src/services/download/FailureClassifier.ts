@@ -5,7 +5,8 @@ export class FailureClassifier {
     const lines = (errorMsg || '')
       .split(/\r?\n/)
       .map(l => l.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      .filter(l => !/^\[(debug|info)\]/i.test(l) && !/Command-line config:/i.test(l));
     const errorLines = lines.filter(l => /\bERROR:/i.test(l) && !/^WARNING:/i.test(l));
     if (errorLines.length > 0) {
       const errorLinesCategory = this.classifyText(errorLines.join('\n'), httpStatus);
@@ -14,7 +15,7 @@ export class FailureClassifier {
       }
     }
 
-    return this.classifyText(errorMsg, httpStatus);
+    return this.classifyText(lines.join('\n'), httpStatus);
   }
 
   private static classifyText(errorMsg: string, httpStatus?: number): FailureCategory {
@@ -143,7 +144,13 @@ export class FailureClassifier {
     if (errorLines.length > 0) {
       return errorLines[errorLines.length - 1];
     }
-    const nonDebugLines = lines.filter(l => !l.startsWith('[debug]') && !l.startsWith('[info]'));
-    return nonDebugLines[0] || lines[0] || '';
+    const safeLines = lines.filter(
+      l =>
+        !/^\[(debug|info)\]/i.test(l) &&
+        !/Command-line config:/i.test(l) &&
+        !l.includes('/app/temp/') &&
+        !l.includes('--extractor-args')
+    );
+    return safeLines[0] || '';
   }
 }

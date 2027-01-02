@@ -25,6 +25,17 @@ interface ProcessingStateProps {
   stageLabel?: string;
 }
 
+function sanitizePublicError(msg?: string): string | undefined {
+  if (!msg) return msg;
+  const cleaned = msg
+    .replace(/\s*\(\[debug\][\s\S]*$/i, '')
+    .replace(/\s*Command-line config:[\s\S]*$/i, '')
+    .replace(/\/app\/temp\/[^\s'")]+/gi, '[internal-path]')
+    .replace(/--(cookies|extractor-args|proxy|username|password)\s+[^\s'")]+/gi, '--$1 [redacted]')
+    .trim();
+  return cleaned || 'An unexpected processing error occurred. Please try again.';
+}
+
 export const ProcessingState: React.FC<ProcessingStateProps> = ({ status, progress, error, stageLabel }) => {
   const [elapsedSec, setElapsedSec] = React.useState(0);
   const isTerminal = status === 'completed' || status === 'failed' || status === 'dead_letter' || status === 'cancelled';
@@ -292,7 +303,7 @@ export const ProcessingState: React.FC<ProcessingStateProps> = ({ status, progre
                         {displayError.toLowerCase().includes('download') ? 'Download Blocked' : 'Pipeline Interrupted'}
                       </h4>
                       <p className="text-[10px] text-red-200/60 leading-normal font-semibold italic">
-                        {displayError}
+                        {sanitizePublicError(displayError)}
                         {displayError.toLowerCase().includes('download') && (
                           <strong className="text-red-400 block mt-1">
                             Tip: Drag and drop a local file to bypass third-party rate limits.

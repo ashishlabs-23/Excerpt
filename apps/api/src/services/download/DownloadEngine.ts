@@ -430,7 +430,6 @@ export class DownloadIntelligenceEngine {
         '--sleep-interval', '1',
         '--limit-rate', strategy.rateLimit || '10M',
         '--no-check-certificates',
-        '--verbose',
         ...this.getYtDlpOptionalArgs(cookiePath, strategy),
         '--newline',
         '--progress',

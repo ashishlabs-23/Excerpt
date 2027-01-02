@@ -232,8 +232,13 @@ export class YouTubeAcquisitionAdapter {
             ? ErrorCategory.RATE_LIMIT
             : ErrorCategory.DOWNLOAD;
 
+      const isSafeUserDetail =
+        Boolean(conciseYtDlpError) &&
+        !/\[debug\]|Command-line config:|\/app\/temp\/|--extractor-args|--cookies|api[_-]?key|bearer\s+/i.test(
+          conciseYtDlpError
+        );
       const detailedMessage =
-        conciseYtDlpError && !classification.reason.includes(conciseYtDlpError)
+        isSafeUserDetail && !classification.reason.includes(conciseYtDlpError)
           ? `${classification.reason} (${conciseYtDlpError})`
           : classification.reason;
 
