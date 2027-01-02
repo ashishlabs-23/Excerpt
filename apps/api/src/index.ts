@@ -29,8 +29,18 @@ if (fs.existsSync('/etc/secrets')) {
     .sort((a, b) => (a === '.env' ? 1 : b === '.env' ? -1 : a.localeCompare(b)));
   for (const file of secretEnvFiles) {
     const fullPath = path.join('/etc/secrets', file);
-    dotenv.config({ path: fullPath, override: true });
-    console.log(`[Config]: Loaded Render Secret File ${fullPath}`);
+    const result = dotenv.config({ path: fullPath, override: true });
+    const parsedKeys = result.parsed ? Object.keys(result.parsed) : [];
+    const groqHash = process.env.GROQ_API_KEY
+      ? require('crypto').createHash('sha256').update(process.env.GROQ_API_KEY).digest('hex').slice(0, 8)
+      : 'none';
+    console.log(
+      `[Config]: Loaded Render Secret File ${fullPath} ` +
+      `(parsed=${parsedKeys.length}, err=${result.error ? result.error.message : 'none'}, ` +
+      `DB_PROVIDER=${process.env.DB_PROVIDER || 'UNSET'}, ` +
+      `hasFirebaseKey=${Boolean(process.env.FIREBASE_PRIVATE_KEY)}, ` +
+      `groqFp=${groqHash}, groqLen=${(process.env.GROQ_API_KEY || '').length})`
+    );
   }
 }
 
