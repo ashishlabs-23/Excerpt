@@ -47,6 +47,10 @@ COPY apps/api/assets/sfx ./assets/sfx
 RUN chown -R app:app /app
 
 USER app
+ENV EXCERPT_FFMPEG_THREADS=1
+ENV EXCERPT_FORCE_DRAFT_MODE=true
+ENV VIDEO_WORKER_CONCURRENCY=1
+ENV SPAWN_VOICEOVER_WORKER=false
 EXPOSE 8010
 CMD ["node", "src/index.js"]
 

@@ -582,7 +582,14 @@ async function bootstrap() {
     if (shouldSpawnWorkers) {
       spawnWorker('videoWorker',     'VideoWorker');
       spawnWorker('renderWorker',    'RenderWorker');
-      spawnWorker('voiceoverWorker', 'VoiceoverWorker');
+      const shouldSpawnVoiceover = process.env.SPAWN_VOICEOVER_WORKER !== undefined
+        ? (process.env.SPAWN_VOICEOVER_WORKER === 'true' || process.env.SPAWN_VOICEOVER_WORKER === '1')
+        : !process.env.RENDER;
+      if (shouldSpawnVoiceover) {
+        spawnWorker('voiceoverWorker', 'VoiceoverWorker');
+      } else {
+        console.log('[WorkerManager]: Skipping [VoiceoverWorker] to conserve RAM (SPAWN_VOICEOVER_WORKER=false).');
+      }
     } else {
       console.log('[WorkerManager]: Internal worker spawn disabled (running in API-only mode).');
     }

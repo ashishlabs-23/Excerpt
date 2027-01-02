@@ -2834,7 +2834,7 @@ async function processClaimedJobWithRetries(job: any, workerId: number) {
 }
 
 let activeWorkers = 0;
-const MAX_CONCURRENT_WORKERS = 5;
+const MAX_CONCURRENT_WORKERS = Math.max(1, Number(process.env.VIDEO_WORKER_CONCURRENCY || (process.env.RENDER ? 1 : 5)));
 const inFlightJobIds = new Set<string>();
 
 const pollForJobs = async (workerId: number) => {
